@@ -5,7 +5,6 @@ import { SavedGalleryView } from './components/SavedGalleryView';
 import { TemplateGalleryView } from './components/TemplateGalleryView';
 import { TemplateStrip } from './components/TemplateStrip';
 import { TicketPreviewCanvas } from './components/TicketPreviewCanvas';
-import { UI_COPY } from './data/i18n';
 import {
   CATEGORY_PRESETS,
   DEFAULT_POSTER_SETTINGS,
@@ -22,7 +21,6 @@ import {
   TicketFilterId,
   TicketStyle,
   TicketTemplateId,
-  UILanguage,
 } from './types/ticket';
 
 type ActiveView = 'studio' | 'templates' | 'saved';
@@ -52,7 +50,6 @@ function createInitialDocument(templateId: TicketTemplateId): TicketDocument {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<UILanguage>('en');
   const [view, setView] = useState<ActiveView>('studio');
   const [doc, setDoc] = useState<TicketDocument>(() =>
     createInitialDocument(TICKET_TEMPLATES[0].id)
@@ -68,8 +65,6 @@ export default function App() {
   });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
-
-  const copy = UI_COPY[lang];
 
   useEffect(() => {
     try {
@@ -91,9 +86,15 @@ export default function App() {
 
   const handleSelectTemplate = (id: TicketTemplateId) => {
     const tpl = getTemplateById(id);
+    const currentGroup = getTemplateById(doc.templateId).group;
+    const switchedGroup = tpl.group !== currentGroup;
+
     setDoc((prev) => ({
       templateId: tpl.id,
-      fields: hasCustomEdits ? { ...prev.fields } : { ...tpl.defaultFields },
+      fields:
+        hasCustomEdits && !switchedGroup
+          ? { ...prev.fields }
+          : { ...tpl.defaultFields },
       style: {
         paperColor: tpl.defaultPalette.paper,
         inkColor: tpl.defaultPalette.ink,
@@ -109,6 +110,9 @@ export default function App() {
       },
       poster: { ...prev.poster },
     }));
+    if (switchedGroup) {
+      setHasCustomEdits(false);
+    }
     setView('studio');
   };
 
@@ -149,6 +153,53 @@ export default function App() {
   const handleApplyPreset = (category: EventCategory) => {
     const preset = CATEGORY_PRESETS[category];
     setHasCustomEdits(true);
+
+    // If user clicks "Travel" while on an Event Ticket (or vice-versa), auto-switch to a matching template when appropriate
+    const currentTpl = getTemplateById(doc.templateId);
+    if (category === 'travel' && currentTpl.group !== 'travel') {
+      const firstTravel = TICKET_TEMPLATES.find((t) => t.group === 'travel');
+      if (firstTravel) {
+        setDoc((prev) => ({
+          templateId: firstTravel.id,
+          fields: { ...firstTravel.defaultFields },
+          style: {
+            ...prev.style,
+            paperColor: firstTravel.defaultPalette.paper,
+            inkColor: firstTravel.defaultPalette.ink,
+            accentColor: firstTravel.defaultPalette.accent,
+            bandColor: firstTravel.defaultPalette.band,
+            showTape: Boolean(firstTravel.defaultShowTape),
+          },
+          poster: { ...prev.poster },
+        }));
+        return;
+      }
+    }
+
+    if (category !== 'travel' && currentTpl.group === 'travel') {
+      const firstTicket = TICKET_TEMPLATES.find((t) => t.group === 'ticket');
+      if (firstTicket) {
+        setDoc((prev) => ({
+          templateId: firstTicket.id,
+          fields: {
+            ...firstTicket.defaultFields,
+            ...preset,
+            category,
+          },
+          style: {
+            ...prev.style,
+            paperColor: firstTicket.defaultPalette.paper,
+            inkColor: firstTicket.defaultPalette.ink,
+            accentColor: firstTicket.defaultPalette.accent,
+            bandColor: firstTicket.defaultPalette.band,
+            showTape: Boolean(firstTicket.defaultShowTape),
+          },
+          poster: { ...prev.poster },
+        }));
+        return;
+      }
+    }
+
     setDoc((prev) => ({
       ...prev,
       fields: {
@@ -206,7 +257,7 @@ export default function App() {
         return;
       }
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      showToast(copy.copiedToast);
+      showToast('Copied image to clipboard');
     } catch {
       await exportDocumentAsPng(doc);
     }
@@ -224,13 +275,12 @@ export default function App() {
       document: JSON.parse(JSON.stringify(doc)) as TicketDocument,
     };
     setSavedItems((prev) => [newItem, ...prev]);
-    showToast(copy.savedToast);
+    showToast('Saved to collection');
   };
 
   const handleLoadSaved = (design: SavedDesign) => {
     setHasCustomEdits(true);
     const loaded = JSON.parse(JSON.stringify(design.document)) as TicketDocument;
-    // Backwards compatibility for designs saved before filter fields existed
     loaded.style.filter = loaded.style.filter ?? 'none';
     loaded.style.filterIntensity = loaded.style.filterIntensity ?? 75;
     loaded.style.softness = loaded.style.softness ?? 18;
@@ -267,7 +317,7 @@ export default function App() {
                   : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              {copy.navStudio}
+              Studio
             </button>
             <button
               type="button"
@@ -278,7 +328,7 @@ export default function App() {
                   : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              {copy.navTemplates}
+              Templates
             </button>
             <button
               type="button"
@@ -289,8 +339,7 @@ export default function App() {
                   : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              {copy.navSaved}
-              {savedItems.length > 0 ? ` (${savedItems.length})` : ''}
+              Collection{savedItems.length > 0 ? ` (${savedItems.length})` : ''}
             </button>
           </nav>
 
@@ -303,7 +352,7 @@ export default function App() {
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-zinc-950 bg-zinc-100 hover:bg-white disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{isExporting ? copy.exporting : copy.exportPng}</span>
+              <span>{isExporting ? 'Exporting...' : 'Export PNG'}</span>
             </button>
           </div>
         </div>
@@ -319,7 +368,6 @@ export default function App() {
                 <div className="flex-1 min-h-0">
                   <TicketPreviewCanvas
                     doc={doc}
-                    lang={lang}
                     onSelectFilter={handleSelectFilter}
                     onSave={handleSaveToArchive}
                     onCopy={handleCopyImage}
@@ -329,7 +377,6 @@ export default function App() {
                 <div className="shrink-0 print:hidden">
                   <TemplateStrip
                     activeTemplateId={doc.templateId}
-                    lang={lang}
                     onSelectTemplate={handleSelectTemplate}
                   />
                 </div>
@@ -339,7 +386,6 @@ export default function App() {
               <div className="lg:col-span-4 h-full min-h-[540px] print:hidden">
                 <EditorSidebar
                   doc={doc}
-                  lang={lang}
                   onUpdateFields={handleUpdateFields}
                   onUpdateStyle={handleUpdateStyle}
                   onSelectFilter={handleSelectFilter}
@@ -355,7 +401,6 @@ export default function App() {
         {view === 'templates' && (
           <TemplateGalleryView
             activeTemplateId={doc.templateId}
-            lang={lang}
             onSelectTemplate={handleSelectTemplate}
           />
         )}
@@ -363,7 +408,6 @@ export default function App() {
         {view === 'saved' && (
           <SavedGalleryView
             items={savedItems}
-            lang={lang}
             onLoad={handleLoadSaved}
             onDelete={handleDeleteSaved}
             onDownload={(design) => exportDocumentAsPng(design.document)}
@@ -372,38 +416,13 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Studio Footer with Language Switch */}
+      {/* Quiet Studio Footer */}
       <footer className="border-t border-zinc-800/80 bg-[#111114] py-2.5 px-6 print:hidden">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between text-xs text-zinc-500">
           <span>
-            StubPress · {TICKET_TEMPLATES.length}{' '}
-            {lang === 'tr' ? 'arşiv bilet şablonu' : 'archival ticket templates'}
+            StubPress · {TICKET_TEMPLATES.length} archival ticket &amp; travel tag templates
           </span>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                lang === 'en'
-                  ? 'font-semibold text-zinc-100 bg-zinc-800'
-                  : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('tr')}
-              className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                lang === 'tr'
-                  ? 'font-semibold text-zinc-100 bg-zinc-800'
-                  : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              TR
-            </button>
-          </div>
+          <span>Print-ready PNG export</span>
         </div>
       </footer>
 

@@ -1,12 +1,10 @@
 import { Download, Trash2, ArrowLeft } from 'lucide-react';
-import { UI_COPY } from '../data/i18n';
 import { getTemplateById } from '../data/templates';
-import { SavedDesign, UILanguage } from '../types/ticket';
+import { SavedDesign } from '../types/ticket';
 import { TemplateThumb } from './TemplateThumb';
 
 interface SavedGalleryViewProps {
   items: SavedDesign[];
-  lang: UILanguage;
   onLoad: (design: SavedDesign) => void;
   onDelete: (id: string) => void;
   onDownload: (design: SavedDesign) => void;
@@ -15,30 +13,31 @@ interface SavedGalleryViewProps {
 
 export function SavedGalleryView({
   items,
-  lang,
   onLoad,
   onDelete,
   onDownload,
   onBackToStudio,
 }: SavedGalleryViewProps) {
-  const copy = UI_COPY[lang];
-
   return (
     <section className="max-w-[1280px] mx-auto px-6 py-8 space-y-8">
       <div className="space-y-1.5 max-w-2xl">
         <h1 className="font-display text-3xl font-semibold tracking-tight text-zinc-100">
-          {copy.savedHeading}
+          Saved Poster Archive
         </h1>
-        <p className="text-sm text-zinc-400 leading-relaxed">{copy.savedSub}</p>
+        <p className="text-sm text-zinc-400 leading-relaxed">
+          Re-open your customized tickets and travel tags in the studio or download print-ready PNGs.
+        </p>
       </div>
 
       {items.length === 0 ? (
         <div className="bg-[#151519] rounded-xl border border-zinc-800 p-12 text-center space-y-4 max-w-lg mx-auto">
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-zinc-100">
-              {copy.emptySavedTitle}
+              No saved posters yet
             </h2>
-            <p className="text-sm text-zinc-400">{copy.emptySavedDesc}</p>
+            <p className="text-sm text-zinc-400">
+              Customize a ticket or luggage tag in the studio and click Save to keep it in your local archive.
+            </p>
           </div>
           <button
             type="button"
@@ -46,17 +45,18 @@ export function SavedGalleryView({
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{copy.backToStudio}</span>
+            <span>Back to Studio</span>
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {items.map((item) => {
             const tpl = getTemplateById(item.document.templateId);
-            const dateStr = new Date(item.createdAt).toLocaleDateString(
-              lang === 'tr' ? 'tr-TR' : 'en-US',
-              { day: '2-digit', month: 'short', year: 'numeric' }
-            );
+            const dateStr = new Date(item.createdAt).toLocaleDateString('en-US', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            });
             return (
               <div
                 key={item.id}
@@ -84,7 +84,7 @@ export function SavedGalleryView({
                       {item.name}
                     </h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
-                      {lang === 'tr' ? tpl.nameTr : tpl.nameEn} · {dateStr}
+                      {tpl.name} · {dateStr}
                     </p>
                   </div>
 
@@ -94,12 +94,12 @@ export function SavedGalleryView({
                       onClick={() => onLoad(item)}
                       className="flex-1 px-3 py-1.5 text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
                     >
-                      {copy.loadDesign}
+                      Open
                     </button>
                     <button
                       type="button"
                       onClick={() => onDownload(item)}
-                      aria-label={copy.downloadDesign}
+                      aria-label="Download"
                       className="p-2 text-zinc-200 bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
@@ -107,7 +107,7 @@ export function SavedGalleryView({
                     <button
                       type="button"
                       onClick={() => onDelete(item.id)}
-                      aria-label={copy.deleteDesign}
+                      aria-label="Delete"
                       className="p-2 text-zinc-400 bg-zinc-800 hover:bg-red-950/70 hover:text-red-300 rounded-lg transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />

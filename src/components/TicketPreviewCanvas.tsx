@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, Maximize2, Copy, Printer, Bookmark } from 'lucide-react';
 import { getPosterDimensions, renderPosterToCanvas } from '../engine/ticketRenderer';
-import { UI_COPY } from '../data/i18n';
 import { FILTER_PRESETS, getTemplateById } from '../data/templates';
-import { TicketDocument, TicketFilterId, UILanguage } from '../types/ticket';
+import { TicketDocument, TicketFilterId } from '../types/ticket';
 
 interface TicketPreviewCanvasProps {
   doc: TicketDocument;
-  lang: UILanguage;
   onSelectFilter: (filterId: TicketFilterId, defaultSoftness: number) => void;
   onSave: () => void;
   onCopy: () => void;
@@ -16,7 +14,6 @@ interface TicketPreviewCanvasProps {
 
 export function TicketPreviewCanvas({
   doc,
-  lang,
   onSelectFilter,
   onSave,
   onCopy,
@@ -25,7 +22,6 @@ export function TicketPreviewCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
   const [zoom, setZoom] = useState<number>(100);
-  const copy = UI_COPY[lang];
   const tpl = getTemplateById(doc.templateId);
   const dims = getPosterDimensions(doc.poster.aspectRatio, doc);
 
@@ -52,9 +48,7 @@ export function TicketPreviewCanvas({
       {/* Studio Canvas Top Toolbar */}
       <div className="flex items-center justify-between gap-4 px-4 py-2.5 bg-[#16161A] border-b border-zinc-800/90">
         <div className="flex items-center gap-2 text-xs text-zinc-400 min-w-0">
-          <span className="font-medium text-zinc-100 truncate">
-            {lang === 'tr' ? tpl.nameTr : tpl.nameEn}
-          </span>
+          <span className="font-medium text-zinc-100 truncate">{tpl.name}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono-tabular whitespace-nowrap shrink-0">
             {dims.w} × {dims.h} px
@@ -98,7 +92,7 @@ export function TicketPreviewCanvas({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-200 bg-zinc-800/90 hover:bg-zinc-700/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
-            <span>{copy.copyImage}</span>
+            <span>Copy</span>
           </button>
 
           <button
@@ -107,7 +101,7 @@ export function TicketPreviewCanvas({
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-200 bg-zinc-800/90 hover:bg-zinc-700/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>{copy.printDesign}</span>
+            <span>Print</span>
           </button>
 
           <button
@@ -116,7 +110,7 @@ export function TicketPreviewCanvas({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-100 bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Bookmark className="w-3.5 h-3.5" />
-            <span>{copy.saveToArchive}</span>
+            <span>Save</span>
           </button>
         </div>
       </div>
@@ -136,7 +130,7 @@ export function TicketPreviewCanvas({
         >
           <canvas
             ref={canvasRef}
-            className={`max-w-full max-h-[62vh] w-auto h-auto object-contain ${
+            className={`max-w-full max-h-[60vh] w-auto h-auto object-contain ${
               isTransparent
                 ? ''
                 : 'shadow-[0_24px_60px_rgba(0,0,0,0.65)] rounded-[2px]'
@@ -166,7 +160,7 @@ export function TicketPreviewCanvas({
                   background: `linear-gradient(135deg, ${preset.swatchBg} 50%, ${preset.swatchAccent} 50%)`,
                 }}
               />
-              <span>{lang === 'tr' ? preset.nameTr : preset.nameEn}</span>
+              <span>{preset.name}</span>
             </button>
           );
         })}

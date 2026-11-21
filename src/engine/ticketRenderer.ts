@@ -1,5 +1,6 @@
 import { getTemplateById } from '../data/templates';
 import { PosterAspectRatio, TicketDocument, TicketFilterId, TicketTemplateId } from '../types/ticket';
+import { buildTravelTagPath, isTravelTemplate, renderTravelTagDetails } from './travelTagRenderer';
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -182,6 +183,8 @@ function getShapeForTemplate(id: TicketTemplateId): ShapeKind {
     case 'olive-chamfer-79':
       return 'chamfer';
     case 'cobalt-frame-80':
+      return 'corner-notch-clean';
+    default:
       return 'corner-notch-clean';
   }
 }
@@ -603,10 +606,16 @@ export function renderTicketToCanvas(
 
   const shape = getShapeForTemplate(doc.templateId);
   const seed = hashString(doc.templateId);
+  const isTravel = isTravelTemplate(doc.templateId);
 
-  // Clip to die-cut ticket silhouette
-  buildTicketPath(ctx, w, h, shape, doc.style.wearIntensity, seed);
-  ctx.clip();
+  // Clip to die-cut ticket or punched luggage tag silhouette
+  if (isTravel) {
+    buildTravelTagPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
+    ctx.clip('evenodd');
+  } else {
+    buildTicketPath(ctx, w, h, shape, doc.style.wearIntensity, seed);
+    ctx.clip();
+  }
 
   // Draw cached paper fiber & grain texture
   const paperCanvas = getPaperTextureCanvas(
@@ -620,7 +629,11 @@ export function renderTicketToCanvas(
   ctx.drawImage(paperCanvas, 0, 0);
 
   // Render template typography & geometric rules
-  renderTemplateDetails(ctx, doc, w, h);
+  if (isTravel) {
+    renderTravelTagDetails(ctx, doc, w, h);
+  } else {
+    renderTemplateDetails(ctx, doc, w, h);
+  }
 
   // Subtle distressing speckles over ink
   drawInkDistressOverlay(
@@ -638,8 +651,13 @@ export function renderTicketToCanvas(
   if (doc.style.showTape) {
     ctx.save();
     ctx.scale(scale, scale);
-    buildTicketPath(ctx, w, h, shape, doc.style.wearIntensity, seed);
-    ctx.clip();
+    if (isTravel) {
+      buildTravelTagPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
+      ctx.clip('evenodd');
+    } else {
+      buildTicketPath(ctx, w, h, shape, doc.style.wearIntensity, seed);
+      ctx.clip();
+    }
     drawMaskingTape(ctx, w, h);
     ctx.restore();
   }

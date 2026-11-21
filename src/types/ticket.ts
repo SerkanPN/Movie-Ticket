@@ -8,20 +8,31 @@ export type TicketTemplateId =
   | 'olive-chamfer-79'
   | 'rose-voucher-24'
   | 'cobalt-frame-80'
-  | 'kraft-notch-99';
+  | 'kraft-notch-99'
+  | 'travel-lisbon-11'
+  | 'travel-mexico-07'
+  | 'travel-lax-24'
+  | 'travel-bangkok-21'
+  | 'travel-amsterdam-23'
+  | 'travel-melbourne-16'
+  | 'travel-stockholm-24'
+  | 'travel-tokyo-08'
+  | 'travel-jfk-16'
+  | 'travel-london-04'
+  | 'travel-singapore-24'
+  | 'travel-hawaii-23';
 
-export type EventCategory = 'movie' | 'concert' | 'theater' | 'festival';
+export type EventCategory = 'movie' | 'concert' | 'theater' | 'festival' | 'travel';
+
+export type TemplateGroup = 'ticket' | 'travel';
 
 export type TicketOrientation = 'vertical' | 'horizontal';
 
 export type PosterAspectRatio = 'ticket-only' | '3:4' | '4:5' | '1:1' | '16:10';
 
-export type UILanguage = 'tr' | 'en';
-
 export interface TicketPalette {
   id: string;
-  nameTr: string;
-  nameEn: string;
+  name: string;
   paper: string;
   ink: string;
   accent: string;
@@ -72,7 +83,7 @@ export interface TicketStyle {
   wearIntensity: number; // 0 to 100
   filter: TicketFilterId;
   filterIntensity: number; // 0 to 100
-  softness: number; // 0 to 100 (analog ink bleed / anti-sharpness)
+  softness: number; // 0 to 100
   showTape: boolean;
   showShadow: boolean;
 }
@@ -84,7 +95,7 @@ export interface PosterSettings {
   showCaption: boolean;
   captionTitle: string;
   captionMeta: string;
-  ticketScale: number; // 70 to 100
+  ticketScale: number; // 60 to 100
 }
 
 export interface TicketDocument {
@@ -96,14 +107,13 @@ export interface TicketDocument {
 
 export interface TemplateDefinition {
   id: TicketTemplateId;
-  nameTr: string;
-  nameEn: string;
+  group: TemplateGroup;
+  name: string;
   era: string;
   orientation: TicketOrientation;
   width: number;
   height: number;
-  descriptionTr: string;
-  descriptionEn: string;
+  description: string;
   defaultPalette: TicketPalette;
   defaultFields: TicketFields;
   defaultShowTape?: boolean;

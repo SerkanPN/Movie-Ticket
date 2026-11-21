@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw, Sparkles } from 'lucide-react';
-import { UI_COPY } from '../data/i18n';
 import { ARCHIVAL_PALETTES, FILTER_PRESETS, POSTER_BACKDROPS } from '../data/templates';
+import { isTravelTemplate } from '../engine/travelTagRenderer';
 import {
   EventCategory,
   PosterAspectRatio,
@@ -11,12 +11,10 @@ import {
   TicketFilterId,
   TicketPalette,
   TicketStyle,
-  UILanguage,
 } from '../types/ticket';
 
 interface EditorSidebarProps {
   doc: TicketDocument;
-  lang: UILanguage;
   onUpdateFields: (patch: Partial<TicketFields>) => void;
   onUpdateStyle: (patch: Partial<TicketStyle>) => void;
   onSelectFilter: (filterId: TicketFilterId, defaultSoftness: number) => void;
@@ -29,7 +27,6 @@ type InspectorTab = 'content' | 'date-seat' | 'style' | 'poster';
 
 export function EditorSidebar({
   doc,
-  lang,
   onUpdateFields,
   onUpdateStyle,
   onSelectFilter,
@@ -38,20 +35,21 @@ export function EditorSidebar({
   onReset,
 }: EditorSidebarProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('content');
-  const copy = UI_COPY[lang];
+  const isTravel = doc.fields.category === 'travel' || isTravelTemplate(doc.templateId);
 
   const categories: { id: EventCategory; label: string }[] = [
-    { id: 'movie', label: copy.catMovie },
-    { id: 'concert', label: copy.catConcert },
-    { id: 'theater', label: copy.catTheater },
-    { id: 'festival', label: copy.catFestival },
+    { id: 'movie', label: 'Movie' },
+    { id: 'concert', label: 'Concert' },
+    { id: 'theater', label: 'Theater' },
+    { id: 'festival', label: 'Festival' },
+    { id: 'travel', label: 'Travel' },
   ];
 
   const tabs: { id: InspectorTab; label: string }[] = [
-    { id: 'content', label: copy.tabContent },
-    { id: 'date-seat', label: copy.tabDateSeat },
-    { id: 'style', label: copy.tabStyle },
-    { id: 'poster', label: copy.tabPoster },
+    { id: 'content', label: 'Content' },
+    { id: 'date-seat', label: isTravel ? 'Flight & Date' : 'Date & Seat' },
+    { id: 'style', label: 'Style & Filter' },
+    { id: 'poster', label: 'Poster' },
   ];
 
   const applyPalette = (p: TicketPalette) => {
@@ -68,18 +66,18 @@ export function EditorSidebar({
       {/* Category Preset Strip */}
       <div className="p-4 border-b border-zinc-800/90 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-300">{copy.eventCategory}</span>
+          <span className="text-xs font-semibold text-zinc-300">Category</span>
           <button
             type="button"
             onClick={onReset}
             className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
-            <span>{copy.resetTemplate}</span>
+            <span>Reset</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-[#0D0D0F] rounded-lg border border-zinc-800/80">
+        <div className="grid grid-cols-5 gap-1 p-1 bg-[#0D0D0F] rounded-lg border border-zinc-800/80">
           {categories.map((cat) => {
             const active = doc.fields.category === cat.id;
             return (
@@ -87,7 +85,7 @@ export function EditorSidebar({
                 key={cat.id}
                 type="button"
                 onClick={() => onApplyPreset(cat.id)}
-                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap truncate cursor-pointer ${
+                className={`px-1.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap truncate cursor-pointer ${
                   active
                     ? 'bg-zinc-100 text-zinc-950 shadow-xs'
                     : 'text-zinc-400 hover:text-zinc-100'
@@ -126,49 +124,49 @@ export function EditorSidebar({
         {activeTab === 'content' && (
           <div className="space-y-3.5">
             <FieldInput
-              label={copy.mainTitle}
+              label={isTravel ? 'Airport Code / Main Destination' : 'Main Title (Film / Artist)'}
               value={doc.fields.title}
               onChange={(v) => onUpdateFields({ title: v })}
-              placeholder="PAST LIVES"
+              placeholder={isTravel ? 'LIS' : 'PAST LIVES'}
               bold
             />
             <FieldInput
-              label={copy.headerTag}
+              label={isTravel ? 'City & Country' : 'Header Presentation'}
               value={doc.fields.headerTag}
               onChange={(v) => onUpdateFields({ headerTag: v })}
-              placeholder="NOW SCREENING"
+              placeholder={isTravel ? 'LISBON, PORTUGAL' : 'NOW SCREENING'}
             />
             <FieldInput
-              label={copy.presenter}
+              label={isTravel ? 'Airline / Carrier' : 'Presenter / Organizer'}
               value={doc.fields.presenter}
               onChange={(v) => onUpdateFields({ presenter: v })}
-              placeholder="BOX OFFICE ASSOCIATION presents"
+              placeholder={isTravel ? 'Global Airlines' : 'BOX OFFICE ASSOCIATION presents'}
             />
             <div className="grid grid-cols-2 gap-3">
               <FieldInput
-                label={copy.ticketType}
+                label={isTravel ? 'Baggage / Hold Type' : 'Ticket Type'}
                 value={doc.fields.ticketType}
                 onChange={(v) => onUpdateFields({ ticketType: v })}
-                placeholder="SINGLE TICKET"
+                placeholder={isTravel ? 'HOLD BAGGAGE' : 'SINGLE TICKET'}
               />
               <FieldInput
-                label={copy.subTag}
+                label={isTravel ? 'Tagline / Corner Code' : 'Secondary Tag'}
                 value={doc.fields.subTag}
                 onChange={(v) => onUpdateFields({ subTag: v })}
-                placeholder="NO REFUNDS"
+                placeholder={isTravel ? 'Unlock the world' : 'NO REFUNDS'}
               />
             </div>
             <FieldInput
-              label={copy.footerNote}
+              label={isTravel ? 'Liability / Delivery Notice' : 'Footer Terms'}
               value={doc.fields.footerNote}
               onChange={(v) => onUpdateFields({ footerNote: v })}
-              placeholder="Good For One Admission"
+              placeholder={isTravel ? 'THIS TAG TO BE PRESENTED FOR DELIVERY' : 'Good For One Admission'}
             />
             <FieldInput
-              label={copy.issuer}
+              label={isTravel ? 'Carrier Stamp / Footer Label' : 'Issuer / Stub Note'}
               value={doc.fields.issuer}
               onChange={(v) => onUpdateFields({ issuer: v })}
-              placeholder="NATIONAL TICKET CO."
+              placeholder={isTravel ? 'GLOBAL AIRLINES' : 'NATIONAL TICKET CO.'}
             />
 
             <button
@@ -177,7 +175,7 @@ export function EditorSidebar({
               className="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-200 bg-[#1D1D22] border border-zinc-700/80 hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{copy.applyCategoryPreset}</span>
+              <span>Fill Sample Data</span>
             </button>
           </div>
         )}
@@ -186,12 +184,12 @@ export function EditorSidebar({
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <FieldInput
-                label={copy.dayOfWeek}
+                label="Day of Week"
                 value={doc.fields.dayOfWeek}
                 onChange={(v) => onUpdateFields({ dayOfWeek: v })}
               />
               <FieldInput
-                label={copy.day}
+                label="Day"
                 value={doc.fields.day}
                 onChange={(v) => onUpdateFields({ day: v })}
               />
@@ -199,12 +197,12 @@ export function EditorSidebar({
 
             <div className="grid grid-cols-2 gap-3">
               <FieldInput
-                label={copy.month}
+                label="Month"
                 value={doc.fields.month}
                 onChange={(v) => onUpdateFields({ month: v })}
               />
               <FieldInput
-                label={copy.year}
+                label="Year"
                 value={doc.fields.year}
                 onChange={(v) => onUpdateFields({ year: v })}
               />
@@ -212,12 +210,12 @@ export function EditorSidebar({
 
             <div className="grid grid-cols-2 gap-3">
               <FieldInput
-                label={copy.time}
+                label={isTravel ? 'Departure Time' : 'Showtime'}
                 value={doc.fields.time}
                 onChange={(v) => onUpdateFields({ time: v })}
               />
               <FieldInput
-                label={copy.doorsNote}
+                label={isTravel ? 'Secondary Note / Routing' : 'Doors / Secondary Time'}
                 value={doc.fields.doorsNote}
                 onChange={(v) => onUpdateFields({ doorsNote: v })}
               />
@@ -226,12 +224,12 @@ export function EditorSidebar({
             <div className="pt-2 border-t border-zinc-800/90 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <FieldInput
-                  label={copy.venueLabel}
+                  label={isTravel ? 'Terminal / Pieces Label' : 'Screen / Stage Label'}
                   value={doc.fields.venueLabel}
                   onChange={(v) => onUpdateFields({ venueLabel: v })}
                 />
                 <FieldInput
-                  label={copy.venueValue}
+                  label={isTravel ? 'Terminal / Pieces Value' : 'Value'}
                   value={doc.fields.venueValue}
                   onChange={(v) => onUpdateFields({ venueValue: v })}
                 />
@@ -239,12 +237,12 @@ export function EditorSidebar({
 
               <div className="grid grid-cols-2 gap-3">
                 <FieldInput
-                  label={copy.rowLabel}
+                  label={isTravel ? 'Weight / Gate Label' : 'Row Label'}
                   value={doc.fields.rowLabel}
                   onChange={(v) => onUpdateFields({ rowLabel: v })}
                 />
                 <FieldInput
-                  label={copy.rowValue}
+                  label={isTravel ? 'Weight / Gate Value' : 'Row'}
                   value={doc.fields.rowValue}
                   onChange={(v) => onUpdateFields({ rowValue: v })}
                 />
@@ -252,12 +250,12 @@ export function EditorSidebar({
 
               <div className="grid grid-cols-2 gap-3">
                 <FieldInput
-                  label={copy.seatLabel}
+                  label={isTravel ? 'Flight Label' : 'Seat Label'}
                   value={doc.fields.seatLabel}
                   onChange={(v) => onUpdateFields({ seatLabel: v })}
                 />
                 <FieldInput
-                  label={copy.seatValue}
+                  label={isTravel ? 'Flight Number' : 'Seat'}
                   value={doc.fields.seatValue}
                   onChange={(v) => onUpdateFields({ seatValue: v })}
                 />
@@ -266,17 +264,17 @@ export function EditorSidebar({
 
             <div className="pt-2 border-t border-zinc-800/90 grid grid-cols-3 gap-2.5">
               <FieldInput
-                label={copy.price}
+                label={isTravel ? 'Bag Weight' : 'Price'}
                 value={doc.fields.price}
                 onChange={(v) => onUpdateFields({ price: v })}
               />
               <FieldInput
-                label={copy.serial}
+                label="Serial Number"
                 value={doc.fields.serial}
                 onChange={(v) => onUpdateFields({ serial: v })}
               />
               <FieldInput
-                label={copy.stampCode}
+                label="Stamp / Gate"
                 value={doc.fields.stampCode}
                 onChange={(v) => onUpdateFields({ stampCode: v })}
               />
@@ -289,7 +287,7 @@ export function EditorSidebar({
             {/* Analog & Atmospheric Filters */}
             <div>
               <span className="block text-xs font-semibold text-zinc-300 mb-2">
-                {copy.filterSection}
+                Analog &amp; Atmospheric Filters
               </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {FILTER_PRESETS.map((preset) => {
@@ -311,9 +309,7 @@ export function EditorSidebar({
                           background: `linear-gradient(135deg, ${preset.swatchBg} 50%, ${preset.swatchAccent} 50%)`,
                         }}
                       />
-                      <span className="truncate">
-                        {lang === 'tr' ? preset.nameTr : preset.nameEn}
-                      </span>
+                      <span className="truncate">{preset.name}</span>
                     </button>
                   );
                 })}
@@ -322,7 +318,7 @@ export function EditorSidebar({
               <div className="mt-3 space-y-3">
                 {doc.style.filter !== 'none' && (
                   <SliderField
-                    label={copy.filterIntensity}
+                    label="Filter Intensity"
                     value={doc.style.filterIntensity}
                     min={10}
                     max={100}
@@ -331,7 +327,7 @@ export function EditorSidebar({
                   />
                 )}
                 <SliderField
-                  label={copy.inkSoftness}
+                  label="Analog Softness & Ink Bleed"
                   value={doc.style.softness}
                   min={0}
                   max={100}
@@ -343,7 +339,7 @@ export function EditorSidebar({
 
             <div className="pt-3 border-t border-zinc-800/90">
               <span className="block text-xs font-semibold text-zinc-300 mb-2">
-                {copy.archivalPalettes}
+                Archival Paper Palettes
               </span>
               <div className="grid grid-cols-5 gap-2">
                 {ARCHIVAL_PALETTES.map((pal) => {
@@ -355,7 +351,7 @@ export function EditorSidebar({
                       key={pal.id}
                       type="button"
                       onClick={() => applyPalette(pal)}
-                      title={lang === 'tr' ? pal.nameTr : pal.nameEn}
+                      title={pal.name}
                       className={`group relative h-9 rounded-lg border transition-transform cursor-pointer ${
                         isActive
                           ? 'border-zinc-100 ring-2 ring-white/25 scale-[1.03]'
@@ -375,22 +371,22 @@ export function EditorSidebar({
 
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-800/90">
               <ColorField
-                label={copy.paperColor}
+                label="Paper Stock"
                 value={doc.style.paperColor}
                 onChange={(v) => onUpdateStyle({ paperColor: v })}
               />
               <ColorField
-                label={copy.inkColor}
+                label="Ink Color"
                 value={doc.style.inkColor}
                 onChange={(v) => onUpdateStyle({ inkColor: v })}
               />
               <ColorField
-                label={copy.accentColor}
+                label="Accent Ink"
                 value={doc.style.accentColor}
                 onChange={(v) => onUpdateStyle({ accentColor: v })}
               />
               <ColorField
-                label={copy.bandColor}
+                label="Band / Patch"
                 value={doc.style.bandColor}
                 onChange={(v) => onUpdateStyle({ bandColor: v })}
               />
@@ -398,7 +394,7 @@ export function EditorSidebar({
 
             <div className="space-y-3 pt-2 border-t border-zinc-800/90">
               <SliderField
-                label={copy.paperGrain}
+                label="Paper Grain"
                 value={doc.style.grainIntensity}
                 min={0}
                 max={100}
@@ -406,7 +402,7 @@ export function EditorSidebar({
                 onChange={(v) => onUpdateStyle({ grainIntensity: v })}
               />
               <SliderField
-                label={copy.edgeWear}
+                label="Edge Wear & Distress"
                 value={doc.style.wearIntensity}
                 min={0}
                 max={100}
@@ -417,12 +413,12 @@ export function EditorSidebar({
 
             <div className="space-y-2.5 pt-2 border-t border-zinc-800/90">
               <ToggleRow
-                label={copy.showTape}
+                label="Add Archival Tape"
                 checked={doc.style.showTape}
                 onChange={(v) => onUpdateStyle({ showTape: v })}
               />
               <ToggleRow
-                label={copy.showShadow}
+                label="Cast Drop Shadow"
                 checked={doc.style.showShadow}
                 onChange={(v) => onUpdateStyle({ showShadow: v })}
               />
@@ -434,16 +430,16 @@ export function EditorSidebar({
           <div className="space-y-5">
             <div>
               <span className="block text-xs font-semibold text-zinc-300 mb-2">
-                {copy.outputRatio}
+                Poster Aspect Ratio
               </span>
               <div className="grid grid-cols-1 gap-1.5">
                 {(
                   [
-                    { id: '3:4', label: copy.ratio34 },
-                    { id: '4:5', label: copy.ratio45 },
-                    { id: '1:1', label: copy.ratio11 },
-                    { id: '16:10', label: copy.ratio1610 },
-                    { id: 'ticket-only', label: copy.ticketOnly },
+                    { id: '3:4', label: '3:4 Vertical Poster' },
+                    { id: '4:5', label: '4:5 Portrait Poster' },
+                    { id: '1:1', label: '1:1 Square Poster' },
+                    { id: '16:10', label: '16:10 Landscape' },
+                    { id: 'ticket-only', label: 'Cutout Only (Transparent PNG)' },
                   ] as { id: PosterAspectRatio; label: string }[]
                 ).map((item) => {
                   const active = doc.poster.aspectRatio === item.id;
@@ -469,7 +465,7 @@ export function EditorSidebar({
               <>
                 <div className="pt-2 border-t border-zinc-800/90">
                   <span className="block text-xs font-semibold text-zinc-300 mb-2">
-                    {copy.posterBackdrop}
+                    Mat Paper Backdrop
                   </span>
                   <div className="flex items-center gap-2">
                     {POSTER_BACKDROPS.map((bg) => {
@@ -480,7 +476,7 @@ export function EditorSidebar({
                           key={bg.id}
                           type="button"
                           onClick={() => onUpdatePoster({ backdropColor: bg.color })}
-                          title={lang === 'tr' ? bg.nameTr : bg.nameEn}
+                          title={bg.name}
                           className={`w-9 h-9 rounded-lg border transition-transform cursor-pointer ${
                             active
                               ? 'border-zinc-100 ring-2 ring-white/25 scale-105'
@@ -494,7 +490,7 @@ export function EditorSidebar({
                       type="color"
                       value={doc.poster.backdropColor}
                       onChange={(e) => onUpdatePoster({ backdropColor: e.target.value })}
-                      aria-label={copy.posterBackdrop}
+                      aria-label="Mat Paper Backdrop"
                       className="w-9 h-9 rounded-lg border border-zinc-700 p-0.5 cursor-pointer bg-[#1C1C21]"
                     />
                   </div>
@@ -502,7 +498,7 @@ export function EditorSidebar({
 
                 <div className="pt-2 border-t border-zinc-800/90">
                   <SliderField
-                    label={copy.ticketScale}
+                    label="Scale on Mat"
                     value={doc.poster.ticketScale}
                     min={60}
                     max={100}
@@ -513,12 +509,12 @@ export function EditorSidebar({
 
                 <div className="space-y-3 pt-2 border-t border-zinc-800/90">
                   <ToggleRow
-                    label={copy.showFrameBorder}
+                    label="Hairline Frame Border"
                     checked={doc.poster.showFrameBorder}
                     onChange={(v) => onUpdatePoster({ showFrameBorder: v })}
                   />
                   <ToggleRow
-                    label={copy.showCaption}
+                    label="Exhibition Caption"
                     checked={doc.poster.showCaption}
                     onChange={(v) => onUpdatePoster({ showCaption: v })}
                   />
@@ -527,16 +523,16 @@ export function EditorSidebar({
                 {doc.poster.showCaption && (
                   <div className="space-y-3 pt-1">
                     <FieldInput
-                      label={copy.captionTitle}
+                      label="Caption Title"
                       value={doc.poster.captionTitle}
                       onChange={(v) => onUpdatePoster({ captionTitle: v })}
                       placeholder={doc.fields.title.toUpperCase()}
                     />
                     <FieldInput
-                      label={copy.captionMeta}
+                      label="Caption Metadata"
                       value={doc.poster.captionMeta}
                       onChange={(v) => onUpdatePoster({ captionMeta: v })}
-                      placeholder="ORIGINAL ADMISSION STUB"
+                      placeholder="ORIGINAL ARCHIVE EDITION"
                     />
                   </div>
                 )}
