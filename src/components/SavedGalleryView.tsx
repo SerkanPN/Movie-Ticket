@@ -1,6 +1,7 @@
-import { Download, Trash2, ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Download, Trash2 } from 'lucide-react';
 import { getTemplateById } from '../data/templates';
 import { SavedDesign } from '../types/ticket';
+import { MultiPosterThumb } from './MultiPosterThumb';
 import { TemplateThumb } from './TemplateThumb';
 
 interface SavedGalleryViewProps {
@@ -25,7 +26,7 @@ export function SavedGalleryView({
           Saved Poster Archive
         </h1>
         <p className="text-sm text-zinc-400 leading-relaxed">
-          Re-open your customized tickets and travel tags in the studio or download print-ready PNGs.
+          Re-open your customized tickets, travel tags, and multi-poster sheets or download print-ready PNGs.
         </p>
       </div>
 
@@ -36,7 +37,7 @@ export function SavedGalleryView({
               No saved posters yet
             </h2>
             <p className="text-sm text-zinc-400">
-              Customize a ticket or luggage tag in the studio and click Save to keep it in your local archive.
+              Customize a single ticket or multi-poster sheet and click Save to keep it in your local archive.
             </p>
           </div>
           <button
@@ -51,12 +52,13 @@ export function SavedGalleryView({
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {items.map((item) => {
-            const tpl = getTemplateById(item.document.templateId);
+            const isMulti = item.type === 'multi' && item.multiDocument;
             const dateStr = new Date(item.createdAt).toLocaleDateString('en-US', {
               day: '2-digit',
               month: 'short',
               year: 'numeric',
             });
+
             return (
               <div
                 key={item.id}
@@ -66,25 +68,39 @@ export function SavedGalleryView({
                   onClick={() => onLoad(item)}
                   className="h-60 p-6 flex items-center justify-center overflow-hidden cursor-pointer"
                   style={{
-                    backgroundColor:
-                      item.document.poster.aspectRatio === 'ticket-only'
-                        ? '#0B0B0D'
-                        : item.document.poster.backdropColor,
+                    backgroundColor: isMulti
+                      ? item.multiDocument?.settings.backdropColor || '#18181C'
+                      : item.document.poster.aspectRatio === 'ticket-only'
+                      ? '#0B0B0D'
+                      : item.document.poster.backdropColor,
                   }}
                 >
-                  <TemplateThumb
-                    templateId={item.document.templateId}
-                    customDoc={item.document}
-                  />
+                  {isMulti && item.multiDocument ? (
+                    <MultiPosterThumb multiDoc={item.multiDocument} />
+                  ) : (
+                    <TemplateThumb
+                      templateId={item.document.templateId}
+                      customDoc={item.document}
+                    />
+                  )}
                 </div>
 
                 <div className="p-4 border-t border-zinc-800/80 space-y-3">
                   <div>
-                    <h2 className="text-sm font-semibold text-zinc-100 truncate">
-                      {item.name}
-                    </h2>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold text-zinc-100 truncate">
+                        {item.name}
+                      </h2>
+                      {isMulti && (
+                        <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-semibold shrink-0">
+                          Multi-Poster ({item.multiDocument?.slots.length})
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-400 mt-0.5">
-                      {tpl.name} · {dateStr}
+                      {isMulti
+                        ? `Multi-Ticket Sheet · ${dateStr}`
+                        : `${getTemplateById(item.document.templateId).name} · ${dateStr}`}
                     </p>
                   </div>
 
@@ -94,7 +110,7 @@ export function SavedGalleryView({
                       onClick={() => onLoad(item)}
                       className="flex-1 px-3 py-1.5 text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors cursor-pointer"
                     >
-                      Open
+                      Open in Studio
                     </button>
                     <button
                       type="button"

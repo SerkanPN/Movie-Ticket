@@ -5,7 +5,13 @@ import {
   TicketFields,
   TicketFilterId,
   TicketPalette,
+  TicketTemplateId,
 } from '../types/ticket';
+import { CONCERT_TEMPLATES } from './concertTemplates';
+import { FLIGHT_TEMPLATES } from './flightTemplates';
+import { NEW_MOVIE_TEMPLATES } from './movieNewTemplates';
+import { SPECIAL_EVENT_TEMPLATES } from './specialTemplates';
+import { NEW_TRAVEL_TEMPLATES } from './travelNewTemplates';
 
 export interface FilterPreset {
   id: TicketFilterId;
@@ -172,7 +178,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   // EVENT TICKETS (10)
   {
     id: 'golden-classic-77',
-    group: 'ticket',
+    group: 'movie',
     name: 'Golden Classic 1977',
     era: '1977',
     orientation: 'vertical',
@@ -208,7 +214,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'crimson-premiere-24',
-    group: 'ticket',
+    group: 'movie',
     name: 'Crimson Gala 2024',
     era: '2024',
     orientation: 'horizontal',
@@ -244,7 +250,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'ochre-stub-14',
-    group: 'ticket',
+    group: 'movie',
     name: 'Ochre Stub 2014',
     era: '2014',
     orientation: 'horizontal',
@@ -280,7 +286,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'rust-tape-93',
-    group: 'ticket',
+    group: 'movie',
     name: 'Terracotta Tape 1993',
     era: '1993',
     orientation: 'horizontal',
@@ -318,7 +324,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'kraft-manila-08',
-    group: 'ticket',
+    group: 'movie',
     name: 'Kraft Stamp 2008',
     era: '2008',
     orientation: 'vertical',
@@ -327,7 +333,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
     description: 'Raw manila kraft stock featuring stencil numbering and bold centered title.',
     defaultPalette: ARCHIVAL_PALETTES[4],
     defaultFields: {
-      category: 'concert',
+      category: 'movie',
       title: 'IN RAINBOWS TOUR',
       presenter: 'BOX OFFICE CO.',
       headerTag: 'A FILM FEATURE PRESENTATION',
@@ -354,7 +360,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'magenta-cut-08',
-    group: 'ticket',
+    group: 'movie',
     name: 'Magenta Stub 2008',
     era: '2008',
     orientation: 'horizontal',
@@ -363,7 +369,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
     description: 'Vibrant magenta stub with left-side color bands and V-notch tear line.',
     defaultPalette: ARCHIVAL_PALETTES[5],
     defaultFields: {
-      category: 'concert',
+      category: 'movie',
       title: 'DAFT PUNK ALIVE',
       presenter: 'MOVIE ENTERTAINMENT PRESENTS',
       headerTag: 'A FEATURE SCREENING',
@@ -390,7 +396,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'olive-chamfer-79',
-    group: 'ticket',
+    group: 'movie',
     name: 'Olive Chamfer 1979',
     era: '1979',
     orientation: 'vertical',
@@ -426,7 +432,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'rose-voucher-24',
-    group: 'ticket',
+    group: 'movie',
     name: 'Rose Voucher 2024',
     era: '2024',
     orientation: 'horizontal',
@@ -435,7 +441,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
     description: 'Dusty rose voucher featuring crimson top bar and stamped admission box.',
     defaultPalette: ARCHIVAL_PALETTES[7],
     defaultFields: {
-      category: 'theater',
+      category: 'movie',
       title: 'DUNE PART TWO',
       presenter: 'B.O.A by arrangement with MOVIE ENTERTAINMENT presents',
       headerTag: 'MOVIE ENTERTAINMENT',
@@ -462,7 +468,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'cobalt-frame-80',
-    group: 'ticket',
+    group: 'movie',
     name: 'Cobalt Frame 1980',
     era: '1980',
     orientation: 'vertical',
@@ -498,7 +504,7 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
   },
   {
     id: 'kraft-notch-99',
-    group: 'ticket',
+    group: 'movie',
     name: 'Kraft Notch 1999',
     era: '1999',
     orientation: 'horizontal',
@@ -541,7 +547,12 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
     },
   },
 
-  // TRAVEL LUGGAGE TAGS (12)
+  ...NEW_MOVIE_TEMPLATES,
+
+  // CONCERT TICKETS (20)
+  ...CONCERT_TEMPLATES,
+
+  // TRAVEL LUGGAGE TAGS (20)
   {
     id: 'travel-lisbon-11',
     group: 'travel',
@@ -1058,6 +1069,13 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
       issuer: 'Global Airlines',
     },
   },
+  ...NEW_TRAVEL_TEMPLATES,
+
+  // FLIGHT & BOARDING PASSES (20)
+  ...FLIGHT_TEMPLATES,
+
+  // SPECIAL EVENTS (20)
+  ...SPECIAL_EVENT_TEMPLATES,
 ];
 
 export const CATEGORY_PRESETS: Record<EventCategory, Partial<TicketFields>> = {
@@ -1178,8 +1196,82 @@ export const CATEGORY_PRESETS: Record<EventCategory, Partial<TicketFields>> = {
     footerNote: 'THIS TAG TO BE PRESENTED FOR DELIVERY OF BAGGAGE',
     issuer: 'PACIFIC AIRWAYS',
   },
+  flight: {
+    category: 'flight',
+    title: 'JFK → CDG',
+    presenter: 'TRANSATLANTIC CLIPPER · BOEING 747',
+    headerTag: 'BOARDING PASS · PRIORITY',
+    subTag: 'FIRST CLASS',
+    ticketType: 'PASSENGER COUPON',
+    dayOfWeek: 'FRIDAY',
+    day: '18',
+    month: 'OCTOBER',
+    year: '2026',
+    time: '08:30 PM',
+    doorsNote: 'BOARDING 07:45 PM',
+    venueLabel: 'GATE',
+    venueValue: 'B14',
+    rowLabel: 'FLIGHT',
+    rowValue: 'AF-007',
+    seatLabel: 'SEAT',
+    seatValue: '04A',
+    price: '1ST',
+    serial: 'AF-261018',
+    stampCode: 'CDG',
+    footerNote: 'NEW YORK KENNEDY TO PARIS CHARLES DE GAULLE',
+    issuer: 'TERMINAL 4',
+  },
+  special: {
+    category: 'special',
+    title: "OLIVIA'S BABY SHOWER",
+    presenter: 'JOIN US FOR TEA, SWEETS & CELEBRATION',
+    headerTag: 'SWEET CELEBRATION PASS',
+    subTag: 'ADMIT ONE',
+    ticketType: 'KEEPSAKE PASS',
+    dayOfWeek: 'SATURDAY',
+    day: '18',
+    month: 'MAY',
+    year: '2026',
+    time: '2:00 PM',
+    doorsNote: 'GARDEN PAVILION',
+    venueLabel: 'PLACE',
+    venueValue: 'GARDEN',
+    rowLabel: 'HOST',
+    rowValue: 'CLAIRE',
+    seatLabel: 'RSVP',
+    seatValue: 'YES',
+    price: 'LOVE',
+    serial: 'SPEC-0518',
+    stampCode: 'PARTY',
+    footerNote: 'RETAIN THIS TICKET AS A SPECIAL MEMORY',
+    issuer: 'CELEBRATION PRESS',
+  },
 };
 
 export function getTemplateById(id: string): TemplateDefinition {
   return TICKET_TEMPLATES.find((t) => t.id === id) ?? TICKET_TEMPLATES[0];
 }
+
+export function getTemplateDimensions(
+  id: TicketTemplateId,
+  orientation?: 'horizontal' | 'vertical'
+): { w: number; h: number; orientation: 'horizontal' | 'vertical' } {
+  const tpl = getTemplateById(id);
+  const targetOri = orientation || tpl.orientation;
+  if (targetOri === tpl.orientation) {
+    return { w: tpl.width, h: tpl.height, orientation: targetOri };
+  }
+  if (targetOri === 'vertical') {
+    return {
+      w: Math.max(390, tpl.height),
+      h: Math.min(710, Math.max(660, tpl.width)),
+      orientation: 'vertical',
+    };
+  }
+  return {
+    w: Math.min(740, Math.max(680, tpl.height)),
+    h: Math.max(380, tpl.width),
+    orientation: 'horizontal',
+  };
+}
+

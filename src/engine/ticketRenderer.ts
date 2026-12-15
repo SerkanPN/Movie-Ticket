@@ -1,5 +1,6 @@
-import { getTemplateById } from '../data/templates';
+import { getTemplateById, getTemplateDimensions } from '../data/templates';
 import { PosterAspectRatio, TicketDocument, TicketFilterId, TicketTemplateId } from '../types/ticket';
+import { buildRichDesignPath, isRichTemplate, renderRichTemplateDetails } from './richTemplateRenderer';
 import { buildTravelTagPath, isTravelTemplate, renderTravelTagDetails } from './travelTagRenderer';
 
 function mulberry32(seed: number) {
@@ -22,7 +23,7 @@ function hashString(str: string): number {
   return h >>> 0;
 }
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
+export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '');
   const full =
     clean.length === 3
@@ -40,7 +41,7 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
   };
 }
 
-function rgba(hex: string, alpha: number): string {
+export function rgba(hex: string, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
@@ -48,7 +49,7 @@ function rgba(hex: string, alpha: number): string {
 // Cache offscreen paper texture canvases for instant typing response
 const textureCache = new Map<string, HTMLCanvasElement>();
 
-function getPaperTextureCanvas(
+export function getPaperTextureCanvas(
   w: number,
   h: number,
   paperColor: string,
@@ -205,7 +206,7 @@ function buildTicketPath(
 
   if (shape === 'corner-scallop') {
     const cr = 28;
-    const scallopCount = 12;
+    const scallopCount = Math.max(8, Math.round(w / 32));
     const topSpan = w - cr * 2;
     const scallopStep = topSpan / scallopCount;
 
@@ -365,60 +366,167 @@ function buildTicketPath(
     }
   };
 
+  const drawSerratedTop = (startX: number, endX: number, notchRadius = 0) => {
+    const midX = (startX + endX) / 2;
+    if (notchRadius > 0) {
+      const leftLimit = midX - notchRadius;
+      let x = startX;
+      while (x + toothSize <= leftLimit) {
+        ctx.lineTo(x + toothSize * 0.5, toothDepth);
+        ctx.lineTo(x + toothSize, 0);
+        x += toothSize;
+      }
+      ctx.lineTo(leftLimit, 0);
+      ctx.arc(midX, 0, notchRadius, Math.PI, 0, true);
+      x = midX + notchRadius;
+      while (x + toothSize <= endX) {
+        ctx.lineTo(x + toothSize * 0.5, toothDepth);
+        ctx.lineTo(x + toothSize, 0);
+        x += toothSize;
+      }
+      ctx.lineTo(endX, 0);
+    } else {
+      let x = startX;
+      while (x + toothSize <= endX) {
+        ctx.lineTo(x + toothSize * 0.5, toothDepth);
+        ctx.lineTo(x + toothSize, 0);
+        x += toothSize;
+      }
+      ctx.lineTo(endX, 0);
+    }
+  };
+
+  const drawSerratedBottom = (startX: number, endX: number, notchRadius = 0) => {
+    // Draws right to left
+    const midX = (startX + endX) / 2;
+    if (notchRadius > 0) {
+      const rightLimit = midX + notchRadius;
+      let x = endX;
+      while (x - toothSize >= rightLimit) {
+        ctx.lineTo(x - toothSize * 0.5, h - toothDepth);
+        ctx.lineTo(x - toothSize, h);
+        x -= toothSize;
+      }
+      ctx.lineTo(rightLimit, h);
+      ctx.arc(midX, h, notchRadius, 0, Math.PI, true);
+      x = midX - notchRadius;
+      while (x - toothSize >= startX) {
+        ctx.lineTo(x - toothSize * 0.5, h - toothDepth);
+        ctx.lineTo(x - toothSize, h);
+        x -= toothSize;
+      }
+      ctx.lineTo(startX, h);
+    } else {
+      let x = endX;
+      while (x - toothSize >= startX) {
+        ctx.lineTo(x - toothSize * 0.5, h - toothDepth);
+        ctx.lineTo(x - toothSize, h);
+        x -= toothSize;
+      }
+      ctx.lineTo(startX, h);
+    }
+  };
+
   if (shape === 'serrated-side-notch') {
     const sideR = 36;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(w, 0);
-    drawSerratedRight(0, h, sideR);
-    ctx.lineTo(0, h);
-    drawSerratedLeft(0, h, sideR);
+    if (h > w) {
+      ctx.moveTo(0, 0);
+      drawSerratedTop(0, w, sideR);
+      ctx.lineTo(w, h);
+      drawSerratedBottom(0, w, sideR);
+      ctx.lineTo(0, 0);
+    } else {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w, 0);
+      drawSerratedRight(0, h, sideR);
+      ctx.lineTo(0, h);
+      drawSerratedLeft(0, h, sideR);
+    }
     ctx.closePath();
     return;
   }
 
   if (shape === 'serrated-corner-notch') {
     const cr = 26;
-    ctx.moveTo(cr, 0);
-    ctx.lineTo(w - cr, 0);
-    ctx.arc(w, 0, cr, Math.PI, Math.PI * 0.5, true);
-    drawSerratedRight(cr, h - cr, 0);
-    ctx.arc(w, h, cr, Math.PI * 1.5, Math.PI, true);
-    ctx.lineTo(cr, h);
-    ctx.arc(0, h, cr, 0, Math.PI * 1.5, true);
-    drawSerratedLeft(cr, h - cr, 0);
-    ctx.arc(0, 0, cr, Math.PI * 0.5, 0, true);
+    if (h > w) {
+      ctx.moveTo(cr, 0);
+      drawSerratedTop(cr, w - cr, 0);
+      ctx.arc(w, 0, cr, Math.PI, Math.PI * 0.5, true);
+      ctx.lineTo(w, h - cr);
+      ctx.arc(w, h, cr, Math.PI * 1.5, Math.PI, true);
+      drawSerratedBottom(cr, w - cr, 0);
+      ctx.arc(0, h, cr, 0, Math.PI * 1.5, true);
+      ctx.lineTo(0, cr);
+      ctx.arc(0, 0, cr, Math.PI * 0.5, 0, true);
+    } else {
+      ctx.moveTo(cr, 0);
+      ctx.lineTo(w - cr, 0);
+      ctx.arc(w, 0, cr, Math.PI, Math.PI * 0.5, true);
+      drawSerratedRight(cr, h - cr, 0);
+      ctx.arc(w, h, cr, Math.PI * 1.5, Math.PI, true);
+      ctx.lineTo(cr, h);
+      ctx.arc(0, h, cr, 0, Math.PI * 1.5, true);
+      drawSerratedLeft(cr, h - cr, 0);
+      ctx.arc(0, 0, cr, Math.PI * 0.5, 0, true);
+    }
     ctx.closePath();
     return;
   }
 
   if (shape === 'serrated-four-notch') {
     const nr = 24;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(w / 2 - nr, 0);
-    ctx.arc(w / 2, 0, nr, Math.PI, 0, true);
-    ctx.lineTo(w, 0);
-    drawSerratedRight(0, h, nr);
-    ctx.lineTo(w / 2 + nr, h);
-    ctx.arc(w / 2, h, nr, 0, Math.PI, true);
-    ctx.lineTo(0, h);
-    drawSerratedLeft(0, h, nr);
+    if (h > w) {
+      ctx.moveTo(0, 0);
+      drawSerratedTop(0, w, nr);
+      ctx.lineTo(w, h / 2 - nr);
+      ctx.arc(w, h / 2, nr, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(w, h);
+      drawSerratedBottom(0, w, nr);
+      ctx.lineTo(0, h / 2 + nr);
+      ctx.arc(0, h / 2, nr, Math.PI / 2, -Math.PI / 2, true);
+    } else {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w / 2 - nr, 0);
+      ctx.arc(w / 2, 0, nr, Math.PI, 0, true);
+      ctx.lineTo(w, 0);
+      drawSerratedRight(0, h, nr);
+      ctx.lineTo(w / 2 + nr, h);
+      ctx.arc(w / 2, h, nr, 0, Math.PI, true);
+      ctx.lineTo(0, h);
+      drawSerratedLeft(0, h, nr);
+    }
     ctx.closePath();
     return;
   }
 
   if (shape === 'serrated-stub-cut') {
-    const seamX = w * 0.285;
-    const cutR = 16;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(seamX - cutR, 0);
-    ctx.arc(seamX, 0, cutR, Math.PI, 0, true);
-    ctx.lineTo(w, 0);
-    drawSerratedRight(0, h, 0);
-    ctx.lineTo(seamX + cutR, h);
-    ctx.arc(seamX, h, cutR, 0, Math.PI, true);
-    ctx.lineTo(0, h);
-    drawSerratedLeft(0, h, 0);
-    ctx.closePath();
+    if (h > w) {
+      // Vertical orientation: horizontal stub seam at ~70% height with side cut notches
+      const seamY = h * 0.7;
+      const cutR = 16;
+      ctx.moveTo(0, 0);
+      drawSerratedTop(0, w, 0);
+      ctx.lineTo(w, seamY - cutR);
+      ctx.arc(w, seamY, cutR, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(w, h);
+      drawSerratedBottom(0, w, 0);
+      ctx.lineTo(0, seamY + cutR);
+      ctx.arc(0, seamY, cutR, Math.PI / 2, -Math.PI / 2, true);
+      ctx.closePath();
+    } else {
+      const seamX = w * 0.285;
+      const cutR = 16;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(seamX - cutR, 0);
+      ctx.arc(seamX, 0, cutR, Math.PI, 0, true);
+      ctx.lineTo(w, 0);
+      drawSerratedRight(0, h, 0);
+      ctx.lineTo(seamX + cutR, h);
+      ctx.arc(seamX, h, cutR, 0, Math.PI, true);
+      ctx.lineTo(0, h);
+      drawSerratedLeft(0, h, 0);
+      ctx.closePath();
+    }
   }
 }
 
@@ -592,9 +700,9 @@ export function renderTicketToCanvas(
   doc: TicketDocument,
   scale = 1
 ) {
-  const tpl = getTemplateById(doc.templateId);
-  const w = tpl.width;
-  const h = tpl.height;
+  const dims = getTemplateDimensions(doc.templateId, doc.orientation);
+  const w = dims.w;
+  const h = dims.h;
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);
 
@@ -606,10 +714,14 @@ export function renderTicketToCanvas(
 
   const shape = getShapeForTemplate(doc.templateId);
   const seed = hashString(doc.templateId);
-  const isTravel = isTravelTemplate(doc.templateId);
+  const isRich = isRichTemplate(doc.templateId);
+  const isTravel = !isRich && isTravelTemplate(doc.templateId);
 
   // Clip to die-cut ticket or punched luggage tag silhouette
-  if (isTravel) {
+  if (isRich) {
+    buildRichDesignPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
+    ctx.clip('evenodd');
+  } else if (isTravel) {
     buildTravelTagPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
     ctx.clip('evenodd');
   } else {
@@ -629,7 +741,9 @@ export function renderTicketToCanvas(
   ctx.drawImage(paperCanvas, 0, 0);
 
   // Render template typography & geometric rules
-  if (isTravel) {
+  if (isRich) {
+    renderRichTemplateDetails(ctx, doc, w, h);
+  } else if (isTravel) {
     renderTravelTagDetails(ctx, doc, w, h);
   } else {
     renderTemplateDetails(ctx, doc, w, h);
@@ -651,7 +765,10 @@ export function renderTicketToCanvas(
   if (doc.style.showTape) {
     ctx.save();
     ctx.scale(scale, scale);
-    if (isTravel) {
+    if (isRich) {
+      buildRichDesignPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
+      ctx.clip('evenodd');
+    } else if (isTravel) {
       buildTravelTagPath(ctx, w, h, doc.templateId, doc.style.wearIntensity, seed);
       ctx.clip('evenodd');
     } else {
@@ -695,244 +812,574 @@ function renderTemplateDetails(
   const paper = style.paperColor;
   const id = doc.templateId;
   const titleUpper = (fields.title || 'EVENT TITLE').toUpperCase();
+  const isVertical = h > w;
 
   // 1. GOLDEN CLASSIC 1977
   if (id === 'golden-classic-77') {
-    const pad = 28;
+    if (isVertical) {
+      const pad = 28;
+      ctx.fillStyle = accent;
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(fields.stampCode || 'C', pad + 18, 42);
+      ctx.textAlign = 'center';
+      ctx.fillText(fields.serial || '26', w * 0.62, 42);
+      ctx.textAlign = 'right';
+      ctx.fillText(fields.seatValue || '11', w - pad - 12, 42);
+
+      drawRule(ctx, pad, 64, w - pad, 64, ink, 2.2);
+
+      ctx.fillStyle = ink;
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        w / 2,
+        172,
+        w - pad * 2 - 8,
+        155,
+        (s) => `700 ${s}px "Archivo Black", "Oswald", sans-serif`,
+        56,
+        26,
+        1.06
+      );
+
+      ctx.fillStyle = ink;
+      ctx.font = '600 16px "Archivo", sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(fields.time, pad + 6, 286, 95);
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText(fields.subTag || 'NO REFUNDS', w / 2, 286, 130);
+      ctx.textAlign = 'right';
+      ctx.font = '600 16px "Archivo", sans-serif';
+      ctx.fillText(fields.doorsNote || fields.time, w - pad - 6, 286, 95);
+
+      drawRule(ctx, pad, 314, w - pad, 314, ink, 2.2);
+
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        (fields.headerTag || 'NOW SCREENING').toUpperCase(),
+        w / 2,
+        352,
+        w - pad * 2,
+        31,
+        16,
+        (s) => `700 ${s}px "Oswald", sans-serif`
+      );
+      drawFittedSingleLine(
+        ctx,
+        (fields.ticketType || 'SINGLE TICKET').toUpperCase(),
+        w / 2,
+        392,
+        w - pad * 2,
+        22,
+        13,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+
+      drawRule(ctx, pad, 424, w - pad, 424, ink, 2.2);
+
+      ctx.fillStyle = band;
+      ctx.fillRect(0, 586, w, 54);
+
+      const splitX = w * 0.65;
+      drawRule(ctx, splitX, 424, splitX, 640, ink, 2.2);
+
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        fields.dayOfWeek,
+        (pad + splitX) / 2,
+        454,
+        splitX - pad - 16,
+        17,
+        11,
+        (s) => `600 ${s}px "Playfair Display", Georgia, serif`
+      );
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 58px "Archivo Black", sans-serif';
+      ctx.fillText(fields.day, splitX - 102, 514, 96);
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 26px "Archivo", sans-serif';
+      ctx.fillText(fields.month.toUpperCase(), splitX - 92, 496, 86);
+      ctx.fillText(fields.year, splitX - 92, 528, 86);
+
+      ctx.textAlign = 'left';
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.price, pad + 18, 574, 150);
+
+      drawFittedSingleLine(
+        ctx,
+        fields.footerNote,
+        (pad + splitX) / 2,
+        613,
+        splitX - pad - 12,
+        14,
+        9,
+        (s) => `600 ${s}px "Archivo", sans-serif`
+      );
+
+      const rightCenter = (splitX + w - pad) / 2;
+      const rows = [
+        { label: fields.venueLabel || 'SCR', val: fields.venueValue, y: 454 },
+        { label: fields.rowLabel || 'ROW', val: fields.rowValue, y: 522 },
+        { label: fields.seatLabel || 'SEAT', val: fields.seatValue, y: 590 },
+      ];
+      rows.forEach((item) => {
+        ctx.fillStyle = ink;
+        ctx.font = '700 17px "Archivo", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(item.label.toUpperCase(), rightCenter, item.y);
+        ctx.fillStyle = accent;
+        ctx.font = '700 25px "Courier Prime", monospace';
+        ctx.fillText(item.val.toUpperCase(), rightCenter, item.y + 26, 95);
+      });
+      return;
+    }
+
+    // HORIZONTAL GOLDEN CLASSIC 1977
+    const pad = 32;
+    const splitX = w * 0.72;
+    const mainR = splitX - 16;
+    const mainC = (pad + mainR) / 2;
+
+    // Top metadata row
     ctx.fillStyle = accent;
-    ctx.font = '700 22px "Courier Prime", monospace';
+    ctx.font = '700 20px "Courier Prime", monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(fields.stampCode || 'C', pad + 18, 42);
+    ctx.fillText(fields.stampCode || 'C', pad + 6, 40, 80);
     ctx.textAlign = 'center';
-    ctx.fillText(fields.serial || '26', w * 0.62, 42);
-    ctx.textAlign = 'right';
-    ctx.fillText(fields.seatValue || '11', w - pad - 12, 42);
-
-    drawRule(ctx, pad, 64, w - pad, 64, ink, 2.2);
-
+    ctx.fillText(fields.serial || '26', mainC, 40, 120);
     ctx.fillStyle = ink;
-    drawWrappedTitle(
+    ctx.textAlign = 'right';
+    ctx.font = '600 14px "Archivo", sans-serif';
+    ctx.fillText(`${fields.time}  ·  ${fields.subTag || 'NO REFUNDS'}`, mainR, 40, 210);
+
+    drawRule(ctx, pad, 62, mainR, 62, ink, 2);
+
+    // Hero title
+    ctx.fillStyle = ink;
+    drawFittedSingleLine(
       ctx,
       titleUpper,
-      w / 2,
-      172,
-      w - pad * 2 - 8,
-      155,
-      (s) => `700 ${s}px "Archivo Black", "Oswald", sans-serif`,
-      56,
-      26,
-      1.06
+      mainC,
+      118,
+      mainR - pad - 12,
+      54,
+      24,
+      (s) => `700 ${s}px "Archivo Black", "Oswald", sans-serif`
     );
 
-    ctx.fillStyle = ink;
-    ctx.font = '600 16px "Archivo", sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(fields.time, pad + 6, 286, 95);
-    ctx.textAlign = 'center';
-    ctx.font = '700 13px "Archivo", sans-serif';
-    ctx.fillText(fields.subTag || 'NO REFUNDS', w / 2, 286, 130);
-    ctx.textAlign = 'right';
-    ctx.font = '600 16px "Archivo", sans-serif';
-    ctx.fillText(fields.doorsNote || fields.time, w - pad - 6, 286, 95);
+    drawRule(ctx, pad, 168, mainR, 168, ink, 2);
 
-    drawRule(ctx, pad, 314, w - pad, 314, ink, 2.2);
-
-    ctx.fillStyle = ink;
+    // Screening banner row
     drawFittedSingleLine(
       ctx,
-      (fields.headerTag || 'NOW SCREENING').toUpperCase(),
-      w / 2,
-      352,
-      w - pad * 2,
-      31,
-      16,
+      `${(fields.headerTag || 'NOW SCREENING').toUpperCase()}   ·   ${(fields.ticketType || 'SINGLE TICKET').toUpperCase()}`,
+      mainC,
+      194,
+      mainR - pad - 12,
+      21,
+      13,
       (s) => `700 ${s}px "Oswald", sans-serif`
     );
-    drawFittedSingleLine(
-      ctx,
-      (fields.ticketType || 'SINGLE TICKET').toUpperCase(),
-      w / 2,
-      392,
-      w - pad * 2,
-      22,
-      13,
-      (s) => `700 ${s}px "Archivo", sans-serif`
-    );
 
-    drawRule(ctx, pad, 424, w - pad, 424, ink, 2.2);
+    drawRule(ctx, pad, 220, mainR, 220, ink, 2);
 
+    // Bottom highlight band inside left section
     ctx.fillStyle = band;
-    ctx.fillRect(0, 586, w, 54);
+    ctx.fillRect(0, h - 72, splitX, 46);
 
-    const splitX = w * 0.65;
-    drawRule(ctx, splitX, 424, splitX, 640, ink, 2.2);
-
+    // Date & Price row
     ctx.fillStyle = ink;
-    drawFittedSingleLine(
-      ctx,
-      fields.dayOfWeek,
-      (pad + splitX) / 2,
-      454,
-      splitX - pad - 16,
-      17,
-      11,
-      (s) => `600 ${s}px "Playfair Display", Georgia, serif`
-    );
+    ctx.textAlign = 'left';
+    ctx.font = '600 15px "Playfair Display", Georgia, serif';
+    ctx.fillText(fields.dayOfWeek, pad + 6, 250, 160);
+
+    ctx.font = '800 54px "Archivo Black", sans-serif';
+    ctx.fillText(fields.day, pad + 6, 294, 86);
+    ctx.font = '700 22px "Archivo", sans-serif';
+    ctx.fillText(fields.month.toUpperCase(), pad + 96, 282, 120);
+    ctx.fillText(fields.year, pad + 96, 308, 120);
+
     ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.font = '800 58px "Archivo Black", sans-serif';
-    ctx.fillText(fields.day, splitX - 102, 514, 96);
-
-    ctx.textAlign = 'left';
-    ctx.font = '700 26px "Archivo", sans-serif';
-    ctx.fillText(fields.month.toUpperCase(), splitX - 92, 496, 86);
-    ctx.fillText(fields.year, splitX - 92, 528, 86);
-
-    ctx.textAlign = 'left';
-    ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.price, pad + 18, 574, 150);
+    ctx.font = '800 34px "Archivo Black", sans-serif';
+    ctx.fillText(fields.price, mainR - 8, 288, 160);
 
     drawFittedSingleLine(
       ctx,
       fields.footerNote,
-      (pad + splitX) / 2,
-      613,
-      splitX - pad - 12,
-      14,
+      mainC,
+      h - 49,
+      mainR - pad - 12,
+      13,
       9,
       (s) => `600 ${s}px "Archivo", sans-serif`
     );
 
-    const rightCenter = (splitX + w - pad) / 2;
-    const rows = [
-      { label: fields.venueLabel || 'SCR', val: fields.venueValue, y: 454 },
-      { label: fields.rowLabel || 'ROW', val: fields.rowValue, y: 522 },
-      { label: fields.seatLabel || 'SEAT', val: fields.seatValue, y: 590 },
+    // Right vertical divider & 3 stacked stub cells
+    drawRule(ctx, splitX, 24, splitX, h - 24, ink, 2.2);
+    const rightC = (splitX + w - 18) / 2;
+    const hRows = [
+      { label: fields.venueLabel || 'SCR', val: fields.venueValue, y: 78 },
+      { label: fields.rowLabel || 'ROW', val: fields.rowValue, y: 186 },
+      { label: fields.seatLabel || 'SEAT', val: fields.seatValue, y: 294 },
     ];
-    rows.forEach((item) => {
+    hRows.forEach((item, idx) => {
+      if (idx > 0) {
+        drawRule(ctx, splitX + 16, item.y - 42, w - 26, item.y - 42, rgba(ink, 0.3), 1.2);
+      }
       ctx.fillStyle = ink;
-      ctx.font = '700 17px "Archivo", sans-serif';
+      ctx.font = '700 15px "Archivo", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(item.label.toUpperCase(), rightCenter, item.y);
+      ctx.fillText(item.label.toUpperCase(), rightC, item.y);
       ctx.fillStyle = accent;
-      ctx.font = '700 25px "Courier Prime", monospace';
-      ctx.fillText(item.val.toUpperCase(), rightCenter, item.y + 26, 95);
+      ctx.font = '700 26px "Courier Prime", monospace';
+      ctx.fillText(item.val.toUpperCase(), rightC, item.y + 28, w - splitX - 36);
     });
     return;
   }
 
   // 2. CRIMSON PREMIERE 2024
   if (id === 'crimson-premiere-24') {
+    if (!isVertical) {
+      ctx.fillStyle = band;
+      ctx.fillRect(38, 0, 18, h);
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(72, 26, w - 102, h - 52);
+
+      const innerL = 94;
+      const innerR = w - 50;
+      const centerX = (innerL + innerR) / 2;
+
+      // Top-left block
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      const headerWords = (fields.headerTag || 'A MOTION PICTURE PRESENTATION').toUpperCase().split(/\s+/);
+      const mid = Math.ceil(headerWords.length / 2);
+      const line1 = headerWords.slice(0, mid).join(' ');
+      const line2 = headerWords.slice(mid).join(' ');
+      ctx.font = '800 20px "Archivo", sans-serif';
+      ctx.fillText(line1, innerL, 42, 260);
+      if (line2) ctx.fillText(line2, innerL, 66, 260);
+      ctx.font = '500 14px "Archivo", sans-serif';
+      ctx.fillText(fields.doorsNote || `Starts ${fields.time}`, innerL, line2 ? 96 : 74, 260);
+
+      // Top-right date block
+      const rightX = w - 210;
+      ctx.font = '500 17px "Archivo", sans-serif';
+      ctx.fillText(fields.dayOfWeek, rightX, 42, 160);
+      ctx.fillText(`${fields.day} ${fields.month} ${fields.year}`, rightX, 66, 170);
+      ctx.fillText(`at ${fields.time}`, rightX, 92, 160);
+
+      // Presenter line
+      ctx.textAlign = 'center';
+      ctx.font = '500 11.5px "Archivo", sans-serif';
+      ctx.fillText(fields.presenter, centerX, 134, innerR - innerL - 20);
+
+      // Hero Title
+      ctx.fillStyle = accent;
+      drawFittedSingleLine(
+        ctx,
+        titleUpper,
+        centerX,
+        204,
+        innerR - innerL - 12,
+        54,
+        24,
+        (s) => `800 ${s}px "Archivo", sans-serif`
+      );
+
+      // Stamped code left
+      ctx.fillStyle = rgba(ink, 0.72);
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(fields.stampCode || 'C 23', innerL + 4, 268, 120);
+
+      // Center subTag + General Seating + Price
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText((fields.subTag || 'SCREENING').toUpperCase(), centerX, 256, 200);
+
+      ctx.textAlign = 'right';
+      ctx.font = '800 18px "Archivo", sans-serif';
+      const typeParts = (fields.ticketType || 'GENERAL SEATING').toUpperCase().split(/\s+/);
+      const tMid = Math.ceil(typeParts.length / 2);
+      ctx.fillText(typeParts.slice(0, tMid).join(' '), centerX - 10, 286, 130);
+      if (typeParts.length > 1) {
+        ctx.fillText(typeParts.slice(tMid).join(' '), centerX - 10, 308, 130);
+      }
+
+      ctx.textAlign = 'left';
+      ctx.font = '800 38px "Archivo", sans-serif';
+      ctx.fillText(fields.price, centerX + 6, 294, 130);
+      ctx.font = '600 9px "Archivo", sans-serif';
+      ctx.fillText(fields.serial || 'INC. V.A.T.', centerX + 106, 298, 60);
+
+      // Bottom legal notes
+      ctx.textAlign = 'left';
+      ctx.font = '600 9.5px "Archivo", sans-serif';
+      ctx.fillText((fields.footerNote || '').toUpperCase(), innerL, h - 42, 300);
+      ctx.textAlign = 'right';
+      ctx.fillText((fields.issuer || 'RETAIN THIS PORTION').toUpperCase(), innerR, h - 42, 180);
+      return;
+    }
+
+    // VERTICAL CRIMSON PREMIERE 2024
     ctx.fillStyle = band;
-    ctx.fillRect(38, 0, 18, h);
+    ctx.fillRect(0, 36, w, 18);
 
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2;
-    ctx.strokeRect(72, 26, w - 102, h - 52);
+    ctx.strokeRect(24, 72, w - 48, h - 98);
 
-    const innerL = 94;
-    const innerR = w - 50;
-    const centerX = (innerL + innerR) / 2;
+    const innerL = 42;
+    const innerR = w - 42;
+    const centerX = w / 2;
 
-    // Top-left block
     ctx.fillStyle = ink;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    const headerWords = (fields.headerTag || 'A MOTION PICTURE PRESENTATION').toUpperCase().split(/\s+/);
-    const mid = Math.ceil(headerWords.length / 2);
-    const line1 = headerWords.slice(0, mid).join(' ');
-    const line2 = headerWords.slice(mid).join(' ');
-    ctx.font = '800 20px "Archivo", sans-serif';
-    ctx.fillText(line1, innerL, 42, 260);
-    if (line2) ctx.fillText(line2, innerL, 66, 260);
-    ctx.font = '500 14px "Archivo", sans-serif';
-    ctx.fillText(fields.doorsNote || `Starts ${fields.time}`, innerL, line2 ? 96 : 74, 260);
-
-    // Top-right date block
-    const rightX = w - 210;
-    ctx.font = '500 17px "Archivo", sans-serif';
-    ctx.fillText(fields.dayOfWeek, rightX, 42, 160);
-    ctx.fillText(`${fields.day} ${fields.month} ${fields.year}`, rightX, 66, 170);
-    ctx.fillText(`at ${fields.time}`, rightX, 92, 160);
-
-    // Presenter line
     ctx.textAlign = 'center';
-    ctx.font = '500 11.5px "Archivo", sans-serif';
-    ctx.fillText(fields.presenter, centerX, 134, innerR - innerL - 20);
+    ctx.textBaseline = 'middle';
+    drawWrappedTitle(
+      ctx,
+      (fields.headerTag || 'A MOTION PICTURE PRESENTATION').toUpperCase(),
+      centerX,
+      114,
+      innerR - innerL - 16,
+      54,
+      (s) => `800 ${s}px "Archivo", sans-serif`,
+      19,
+      13,
+      1.15
+    );
+    ctx.font = '500 13px "Archivo", sans-serif';
+    ctx.fillText(fields.doorsNote || `Starts ${fields.time}`, centerX, 158, innerR - innerL);
 
-    // Hero Title
+    drawRule(ctx, innerL, 180, innerR, 180, rgba(ink, 0.5), 1.5);
+
+    ctx.font = '600 17px "Archivo", sans-serif';
+    ctx.fillText(fields.dayOfWeek, centerX, 206, innerR - innerL);
+    ctx.font = '700 18px "Archivo", sans-serif';
+    ctx.fillText(`${fields.day} ${fields.month} ${fields.year}`, centerX, 232, innerR - innerL);
+    ctx.font = '500 15px "Archivo", sans-serif';
+    ctx.fillText(`at ${fields.time}`, centerX, 256, innerR - innerL);
+
+    drawRule(ctx, innerL, 280, innerR, 280, rgba(ink, 0.5), 1.5);
+
+    ctx.font = '600 12px "Archivo", sans-serif';
+    ctx.fillText(fields.presenter, centerX, 304, innerR - innerL);
+
     ctx.fillStyle = accent;
-    drawFittedSingleLine(
+    drawWrappedTitle(
       ctx,
       titleUpper,
       centerX,
-      204,
-      innerR - innerL - 12,
-      54,
-      24,
-      (s) => `800 ${s}px "Archivo", sans-serif`
+      380,
+      innerR - innerL - 8,
+      112,
+      (s) => `800 ${s}px "Archivo", sans-serif`,
+      44,
+      22,
+      1.08
     );
 
-    // Stamped code left
     ctx.fillStyle = rgba(ink, 0.72);
-    ctx.font = '700 22px "Courier Prime", monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(fields.stampCode || 'C 23', innerL + 4, 268, 120);
+    ctx.font = '700 20px "Courier Prime", monospace';
+    ctx.fillText(fields.stampCode || 'C 23', centerX, 456, innerR - innerL);
 
-    // Center subTag + General Seating + Price
     ctx.fillStyle = ink;
-    ctx.textAlign = 'center';
-    ctx.font = '700 15px "Archivo", sans-serif';
-    ctx.fillText((fields.subTag || 'SCREENING').toUpperCase(), centerX, 256, 200);
+    ctx.font = '700 14px "Archivo", sans-serif';
+    ctx.fillText((fields.subTag || 'SCREENING').toUpperCase(), centerX, 486, innerR - innerL);
 
-    ctx.textAlign = 'right';
-    ctx.font = '800 18px "Archivo", sans-serif';
-    const typeParts = (fields.ticketType || 'GENERAL SEATING').toUpperCase().split(/\s+/);
-    const tMid = Math.ceil(typeParts.length / 2);
-    ctx.fillText(typeParts.slice(0, tMid).join(' '), centerX - 10, 286, 130);
-    if (typeParts.length > 1) {
-      ctx.fillText(typeParts.slice(tMid).join(' '), centerX - 10, 308, 130);
-    }
+    drawRule(ctx, innerL, 510, innerR, 510, rgba(ink, 0.5), 1.5);
 
-    ctx.textAlign = 'left';
-    ctx.font = '800 38px "Archivo", sans-serif';
-    ctx.fillText(fields.price, centerX + 6, 294, 130);
-    ctx.font = '600 9px "Archivo", sans-serif';
-    ctx.fillText(fields.serial || 'INC. V.A.T.', centerX + 106, 298, 60);
+    ctx.font = '800 17px "Archivo", sans-serif';
+    ctx.fillText((fields.ticketType || 'GENERAL SEATING').toUpperCase(), centerX, 538, innerR - innerL);
+    ctx.font = '800 40px "Archivo", sans-serif';
+    ctx.fillText(fields.price, centerX, 582, innerR - innerL);
+    ctx.font = '600 10px "Archivo", sans-serif';
+    ctx.fillText(fields.serial || 'INC. V.A.T.', centerX, 614, innerR - innerL);
 
-    // Bottom legal notes
-    ctx.textAlign = 'left';
     ctx.font = '600 9.5px "Archivo", sans-serif';
-    ctx.fillText((fields.footerNote || '').toUpperCase(), innerL, h - 42, 300);
-    ctx.textAlign = 'right';
-    ctx.fillText((fields.issuer || 'RETAIN THIS PORTION').toUpperCase(), innerR, h - 42, 180);
+    ctx.fillText((fields.footerNote || '').toUpperCase(), centerX, h - 54, innerR - innerL);
+    ctx.fillText((fields.issuer || 'RETAIN THIS PORTION').toUpperCase(), centerX, h - 38, innerR - innerL);
     return;
   }
 
   // 3. OCHRE STUB 2014
   if (id === 'ochre-stub-14') {
-    const stubX = w * 0.725;
-    const leftPad = 36;
-    const mainR = stubX - 24;
-    const mainCenter = (leftPad + mainR) / 2;
+    if (!isVertical) {
+      const stubX = w * 0.725;
+      const leftPad = 36;
+      const mainR = stubX - 24;
+      const mainCenter = (leftPad + mainR) / 2;
 
-    // Perforation tear divider
-    drawPerforation(ctx, stubX, 18, stubX, h - 18, rgba(ink, 0.55));
+      // Perforation tear divider
+      drawPerforation(ctx, stubX, 18, stubX, h - 18, rgba(ink, 0.55));
 
-    // Red top banner
+      // Red top banner
+      ctx.fillStyle = accent;
+      ctx.fillRect(leftPad, 30, mainR - leftPad, 34);
+      ctx.fillStyle = paper;
+      drawFittedSingleLine(
+        ctx,
+        (fields.headerTag || 'A FEATURE SCREENING').toUpperCase(),
+        mainCenter,
+        47,
+        mainR - leftPad - 16,
+        20,
+        12,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        (fields.subTag || 'FOR TODAY ONLY').toUpperCase(),
+        mainCenter,
+        82,
+        mainR - leftPad,
+        14,
+        10,
+        (s) => `600 ${s}px "Archivo", sans-serif`
+      );
+      drawRule(ctx, leftPad, 98, mainR, 98, ink, 1.8);
+
+      ctx.font = '600 12px "Archivo", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fields.presenter, mainCenter, 118, mainR - leftPad);
+
+      // Main title
+      drawFittedSingleLine(
+        ctx,
+        titleUpper,
+        mainCenter,
+        166,
+        mainR - leftPad,
+        46,
+        22,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`
+      );
+
+      drawRule(ctx, leftPad, 200, mainR, 200, ink, 2);
+
+      // Bottom split grid
+      const dateColR = leftPad + 130;
+      drawRule(ctx, dateColR, 200, dateColR, h - 22, ink, 1.8);
+
+      // Date column
+      const dateCenter = (leftPad + dateColR) / 2;
+      ctx.fillStyle = accent;
+      ctx.font = '800 18px "Archivo", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(fields.month.toUpperCase(), dateCenter, 222, 110);
+      ctx.font = '800 44px "Archivo Black", sans-serif';
+      ctx.fillText(fields.day, dateCenter, 262, 110);
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText(fields.year, dateCenter, 300, 110);
+
+      // Right rows in main area
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        fields.doorsNote || `${fields.dayOfWeek} at ${fields.time}`,
+        (dateColR + mainR) / 2,
+        222,
+        mainR - dateColR - 12,
+        18,
+        12,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+      drawRule(ctx, dateColR, 240, mainR, 240, ink, 1.8);
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 19px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'ADMIT ONE').toUpperCase(), dateColR + 18, 266, 160);
+      ctx.textAlign = 'right';
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.price, mainR - 12, 266, 130);
+
+      drawRule(ctx, dateColR, 290, mainR, 290, ink, 1.8);
+      drawFittedSingleLine(
+        ctx,
+        (fields.footerNote || 'NO REFUND · NO EXCHANGE').toUpperCase(),
+        (dateColR + mainR) / 2,
+        308,
+        mainR - dateColR - 12,
+        12,
+        8.5,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+
+      // Right vertical rotated stub
+      ctx.save();
+      ctx.translate(stubX + (w - stubX) / 2, h / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = '600 8px "Archivo", sans-serif';
+      ctx.fillText((fields.issuer || 'BOX OFFICE ASSOCIATION TICKET CO.').toUpperCase(), 0, -56, h - 50);
+
+      drawRule(ctx, -(h - 56) / 2, -46, (h - 56) / 2, -46, ink, 1.4);
+
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(fields.dayOfWeek.toUpperCase(), -(h - 60) / 2, -24, 150);
+      ctx.fillText(fields.month.toUpperCase(), -(h - 60) / 2, -6, 150);
+
+      ctx.textAlign = 'center';
+      ctx.font = '800 38px "Archivo Black", sans-serif';
+      ctx.fillText(fields.day, 34, -14, 70);
+
+      ctx.textAlign = 'right';
+      ctx.font = '700 16px "Archivo", sans-serif';
+      ctx.fillText(fields.year, (h - 60) / 2, -12, 65);
+
+      drawRule(ctx, -(h - 56) / 2, 16, (h - 56) / 2, 16, ink, 1.4);
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.stampCode || 'SINGLE TICKET').toUpperCase(), 0, 30, h - 60);
+
+      drawRule(ctx, -(h - 56) / 2, 44, (h - 56) / 2, 44, ink, 1.4);
+
+      ctx.font = '800 19px "Archivo", sans-serif';
+      ctx.fillText(`TICKET  ${fields.serial || fields.price}`, 0, 62, h - 60);
+
+      ctx.restore();
+      return;
+    }
+
+    // VERTICAL OCHRE STUB 2014
+    const pad = 28;
+    const stubY = h * 0.71;
+    const mainC = w / 2;
+
+    // Top accent bar
     ctx.fillStyle = accent;
-    ctx.fillRect(leftPad, 30, mainR - leftPad, 34);
+    ctx.fillRect(pad, 28, w - pad * 2, 36);
     ctx.fillStyle = paper;
     drawFittedSingleLine(
       ctx,
       (fields.headerTag || 'A FEATURE SCREENING').toUpperCase(),
-      mainCenter,
-      47,
-      mainR - leftPad - 16,
-      20,
-      12,
+      mainC,
+      46,
+      w - pad * 2 - 16,
+      19,
+      11,
       (s) => `700 ${s}px "Archivo", sans-serif`
     );
 
@@ -940,371 +1387,675 @@ function renderTemplateDetails(
     drawFittedSingleLine(
       ctx,
       (fields.subTag || 'FOR TODAY ONLY').toUpperCase(),
-      mainCenter,
+      mainC,
       82,
-      mainR - leftPad,
-      14,
-      10,
+      w - pad * 2,
+      13,
+      9,
       (s) => `600 ${s}px "Archivo", sans-serif`
     );
-    drawRule(ctx, leftPad, 98, mainR, 98, ink, 1.8);
+    drawRule(ctx, pad, 100, w - pad, 100, ink, 1.8);
 
     ctx.font = '600 12px "Archivo", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(fields.presenter, mainCenter, 118, mainR - leftPad);
+    ctx.fillText(fields.presenter, mainC, 122, w - pad * 2);
 
-    // Main title
-    drawFittedSingleLine(
+    drawWrappedTitle(
       ctx,
       titleUpper,
-      mainCenter,
-      166,
-      mainR - leftPad,
-      46,
+      mainC,
+      204,
+      w - pad * 2,
+      116,
+      (s) => `800 ${s}px "Archivo Black", sans-serif`,
+      44,
       22,
-      (s) => `800 ${s}px "Archivo Black", sans-serif`
+      1.08
     );
 
-    drawRule(ctx, leftPad, 200, mainR, 200, ink, 2);
+    drawRule(ctx, pad, 278, w - pad, 278, ink, 2);
 
-    // Bottom split grid
-    const dateColR = leftPad + 130;
-    drawRule(ctx, dateColR, 200, dateColR, h - 22, ink, 1.8);
-
-    // Date column
-    const dateCenter = (leftPad + dateColR) / 2;
+    // Date & admission split grid
+    const dateColR = pad + 116;
+    drawRule(ctx, dateColR, 278, dateColR, stubY - 18, ink, 1.8);
+    const dateC = (pad + dateColR) / 2;
     ctx.fillStyle = accent;
-    ctx.font = '800 18px "Archivo", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(fields.month.toUpperCase(), dateCenter, 222, 110);
+    ctx.font = '800 17px "Archivo", sans-serif';
+    ctx.fillText(fields.month.toUpperCase(), dateC, 310, 96);
     ctx.font = '800 44px "Archivo Black", sans-serif';
-    ctx.fillText(fields.day, dateCenter, 262, 110);
+    ctx.fillText(fields.day, dateC, 360, 96);
     ctx.font = '700 15px "Archivo", sans-serif';
-    ctx.fillText(fields.year, dateCenter, 300, 110);
+    ctx.fillText(fields.year, dateC, 408, 96);
 
-    // Right rows in main area
+    const rightC = (dateColR + w - pad) / 2;
     ctx.fillStyle = ink;
     drawFittedSingleLine(
       ctx,
       fields.doorsNote || `${fields.dayOfWeek} at ${fields.time}`,
-      (dateColR + mainR) / 2,
-      222,
-      mainR - dateColR - 12,
-      18,
-      12,
+      rightC,
+      306,
+      w - pad - dateColR - 12,
+      15,
+      10,
       (s) => `700 ${s}px "Archivo", sans-serif`
     );
-    drawRule(ctx, dateColR, 240, mainR, 240, ink, 1.8);
+    drawRule(ctx, dateColR, 330, w - pad, 330, ink, 1.6);
 
-    ctx.textAlign = 'left';
-    ctx.font = '700 19px "Archivo", sans-serif';
-    ctx.fillText((fields.ticketType || 'ADMIT ONE').toUpperCase(), dateColR + 18, 266, 160);
-    ctx.textAlign = 'right';
+    ctx.font = '700 16px "Archivo", sans-serif';
+    ctx.fillText((fields.ticketType || 'ADMIT ONE').toUpperCase(), rightC, 362, w - pad - dateColR - 12);
     ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.price, mainR - 12, 266, 130);
-
-    drawRule(ctx, dateColR, 290, mainR, 290, ink, 1.8);
+    ctx.fillText(fields.price, rightC, 402, w - pad - dateColR - 12);
+    drawRule(ctx, dateColR, 434, w - pad, 434, ink, 1.6);
     drawFittedSingleLine(
       ctx,
       (fields.footerNote || 'NO REFUND · NO EXCHANGE').toUpperCase(),
-      (dateColR + mainR) / 2,
-      308,
-      mainR - dateColR - 12,
-      12,
-      8.5,
+      rightC,
+      458,
+      w - pad - dateColR - 12,
+      11,
+      8,
       (s) => `700 ${s}px "Archivo", sans-serif`
     );
 
-    // Right vertical rotated stub
-    ctx.save();
-    ctx.translate(stubX + (w - stubX) / 2, h / 2);
-    ctx.rotate(Math.PI / 2);
+    // Horizontal perforation divider
+    drawPerforation(ctx, 18, stubY, w - 18, stubY, rgba(ink, 0.55));
+
+    // Bottom upright stub
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.font = '600 9px "Archivo", sans-serif';
+    ctx.fillText((fields.issuer || 'BOX OFFICE ASSOCIATION TICKET CO.').toUpperCase(), mainC, stubY + 24, w - pad * 2);
+    drawRule(ctx, pad, stubY + 40, w - pad, stubY + 40, ink, 1.4);
 
-    ctx.font = '600 8px "Archivo", sans-serif';
-    ctx.fillText((fields.issuer || 'BOX OFFICE ASSOCIATION TICKET CO.').toUpperCase(), 0, -56, h - 50);
-
-    drawRule(ctx, -(h - 56) / 2, -46, (h - 56) / 2, -46, ink, 1.4);
-
-    ctx.font = '700 15px "Archivo", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(fields.dayOfWeek.toUpperCase(), -(h - 60) / 2, -24, 150);
-    ctx.fillText(fields.month.toUpperCase(), -(h - 60) / 2, -6, 150);
+    ctx.font = '700 14px "Archivo", sans-serif';
+    ctx.fillText(fields.dayOfWeek.toUpperCase(), pad + 6, stubY + 68, 120);
+    ctx.fillText(fields.month.toUpperCase(), pad + 6, stubY + 88, 120);
 
     ctx.textAlign = 'center';
-    ctx.font = '800 38px "Archivo Black", sans-serif';
-    ctx.fillText(fields.day, 34, -14, 70);
+    ctx.font = '800 40px "Archivo Black", sans-serif';
+    ctx.fillText(fields.day, mainC + 16, stubY + 78, 80);
 
     ctx.textAlign = 'right';
     ctx.font = '700 16px "Archivo", sans-serif';
-    ctx.fillText(fields.year, (h - 60) / 2, -12, 65);
+    ctx.fillText(fields.year, w - pad - 6, stubY + 78, 70);
 
-    drawRule(ctx, -(h - 56) / 2, 16, (h - 56) / 2, 16, ink, 1.4);
+    drawRule(ctx, pad, stubY + 114, w - pad, stubY + 114, ink, 1.4);
 
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.font = '700 13px "Archivo", sans-serif';
-    ctx.fillText((fields.stampCode || 'SINGLE TICKET').toUpperCase(), 0, 30, h - 60);
-
-    drawRule(ctx, -(h - 56) / 2, 44, (h - 56) / 2, 44, ink, 1.4);
-
+    ctx.fillText((fields.stampCode || 'SINGLE TICKET').toUpperCase(), pad + 6, stubY + 146, 150);
+    ctx.textAlign = 'right';
     ctx.font = '800 19px "Archivo", sans-serif';
-    ctx.fillText(`TICKET  ${fields.serial || fields.price}`, 0, 62, h - 60);
-
-    ctx.restore();
+    ctx.fillText(`TICKET  ${fields.serial || fields.price}`, w - pad - 6, stubY + 146, 160);
     return;
   }
 
   // 4. RUST TERRACOTTA TAPE 1993
   if (id === 'rust-tape-93') {
-    const leftRailX = 112;
-    const rightRailX = w - 116;
+    if (!isVertical) {
+      const leftRailX = 112;
+      const rightRailX = w - 116;
 
-    // Left vertical rail (rotated -90deg)
-    drawRule(ctx, leftRailX, 24, leftRailX, h - 24, ink, 1.8);
-    ctx.save();
-    ctx.translate(64, h / 2);
-    ctx.rotate(-Math.PI / 2);
+      // Left vertical rail (rotated -90deg)
+      drawRule(ctx, leftRailX, 24, leftRailX, h - 24, ink, 1.8);
+      ctx.save();
+      ctx.translate(64, h / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // Screen | Row | Seat from left to right when rotated
+      ctx.fillStyle = ink;
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.venueValue, -120, -10, 65);
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText(fields.venueLabel || 'Screen.', -120, 22, 70);
+
+      ctx.fillStyle = accent;
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.rowValue.toUpperCase(), 0, -10, 65);
+      ctx.fillStyle = ink;
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText(fields.rowLabel || 'Row.', 0, 22, 70);
+
+      ctx.fillStyle = ink;
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.seatValue, 120, -10, 65);
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText(fields.seatLabel || 'Seat.', 120, 22, 70);
+      ctx.restore();
+
+      // Center area
+      const mainL = leftRailX + 18;
+      const mainR = rightRailX - 18;
+      const mainC = (mainL + mainR) / 2;
+
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        titleUpper,
+        mainC,
+        78,
+        mainR - mainL,
+        46,
+        22,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`
+      );
+      drawRule(ctx, mainL, 114, mainR, 114, ink, 1.8);
+
+      const midSplit = mainL + (mainR - mainL) * 0.37;
+      drawRule(ctx, midSplit, 126, midSplit, h - 30, ink, 1.8);
+
+      // Left sub-column: SCREEN NUMBER 03 / TICKET PRICE 5.00
+      const leftSubC = (mainL + midSplit) / 2;
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText('SCREEN', leftSubC, 146, 130);
+      ctx.fillText('NUMBER', leftSubC, 166, 130);
+      ctx.font = '800 58px "Archivo Black", sans-serif';
+      ctx.fillText(fields.venueValue.padStart(2, '0'), leftSubC, 222, 130);
+
+      ctx.font = '700 14px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'TICKET PRICE').toUpperCase(), leftSubC, 282, 140);
+      ctx.font = '800 40px "Archivo", sans-serif';
+      ctx.fillText(fields.price, leftSubC, 326, 140);
+
+      // Right sub-column: Date, Time, Presentation, Legal
+      const rightSubC = (midSplit + mainR) / 2;
+      ctx.fillStyle = accent;
+      drawFittedSingleLine(
+        ctx,
+        `${fields.dayOfWeek} ${fields.month} ${fields.day}. ${fields.year}`.toUpperCase(),
+        rightSubC,
+        148,
+        mainR - midSplit - 18,
+        20,
+        12,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+      drawFittedSingleLine(
+        ctx,
+        fields.time.toUpperCase(),
+        rightSubC,
+        178,
+        mainR - midSplit - 18,
+        18,
+        12,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+      drawRule(ctx, midSplit + 12, 200, mainR, 200, ink, 1.8);
+
+      ctx.fillStyle = accent;
+      drawWrappedTitle(
+        ctx,
+        (fields.presenter || 'A MOTION PICTURE PRESENTATION').toUpperCase(),
+        rightSubC,
+        236,
+        mainR - midSplit - 20,
+        48,
+        (s) => `700 ${s}px "Archivo", sans-serif`,
+        17,
+        11,
+        1.2
+      );
+      ctx.fillStyle = accent;
+      ctx.font = '700 16px "Archivo", sans-serif';
+      ctx.fillText((fields.subTag || 'SINGLE TICKET').toUpperCase(), rightSubC, 280, mainR - midSplit - 20);
+      drawRule(ctx, midSplit + 12, 300, mainR, 300, ink, 1.8);
+
+      ctx.fillStyle = ink;
+      drawWrappedTitle(
+        ctx,
+        fields.footerNote,
+        rightSubC,
+        336,
+        mainR - midSplit - 18,
+        54,
+        (s) => `500 ${s}px "Archivo", sans-serif`,
+        10.5,
+        8,
+        1.3
+      );
+
+      // Right rotated stub
+      drawRule(ctx, rightRailX, 24, rightRailX, h - 24, ink, 1.8);
+      ctx.save();
+      ctx.translate(rightRailX + (w - rightRailX) / 2 - 4, h / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = accent;
+      ctx.font = '800 32px "Archivo Black", sans-serif';
+      ctx.fillText(fields.serial || fields.venueValue.padStart(2, '0'), -115, 0, 75);
+
+      drawRule(ctx, -70, -28, -70, 28, ink, 1.5);
+      ctx.fillStyle = ink;
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.stampCode || 'RETAIN THIS TICKET').toUpperCase(), 38, -8, 175);
+      ctx.fillText((fields.issuer || 'GOOD FOR ONE USE').toUpperCase(), 38, 10, 175);
+
+      drawRule(ctx, -155, -28, 155, -28, ink, 1.5);
+      ctx.font = '700 12px "Archivo", sans-serif';
+      ctx.fillText((fields.headerTag || 'FOR TODAY ONLY').toUpperCase(), 0, -40, 220);
+      ctx.restore();
+      return;
+    }
+
+    // VERTICAL RUST TERRACOTTA TAPE 1993
+    const pad = 28;
+    const topRailY = 104;
+    const botRailY = h - 108;
+
+    // Top horizontal rail: Screen | Row | Seat
+    const topCols = [
+      { val: fields.venueValue, lbl: fields.venueLabel || 'Screen.', x: w * 0.22, col: ink },
+      { val: fields.rowValue.toUpperCase(), lbl: fields.rowLabel || 'Row.', x: w * 0.5, col: accent },
+      { val: fields.seatValue, lbl: fields.seatLabel || 'Seat.', x: w * 0.78, col: ink },
+    ];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    topCols.forEach((c) => {
+      ctx.fillStyle = c.col;
+      ctx.font = '800 30px "Archivo Black", sans-serif';
+      ctx.fillText(c.val, c.x, 48, 85);
+      ctx.fillStyle = ink;
+      ctx.font = '600 13px "Archivo", sans-serif';
+      ctx.fillText(c.lbl, c.x, 78, 85);
+    });
+    drawRule(ctx, pad, topRailY, w - pad, topRailY, ink, 1.8);
 
-    // Screen | Row | Seat from left to right when rotated
+    // Hero Title
     ctx.fillStyle = ink;
-    ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.venueValue, -120, -10, 65);
-    ctx.font = '600 14px "Archivo", sans-serif';
-    ctx.fillText(fields.venueLabel || 'Screen.', -120, 22, 70);
-
-    ctx.fillStyle = accent;
-    ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.rowValue.toUpperCase(), 0, -10, 65);
-    ctx.fillStyle = ink;
-    ctx.font = '600 14px "Archivo", sans-serif';
-    ctx.fillText(fields.rowLabel || 'Row.', 0, 22, 70);
-
-    ctx.fillStyle = ink;
-    ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.seatValue, 120, -10, 65);
-    ctx.font = '600 14px "Archivo", sans-serif';
-    ctx.fillText(fields.seatLabel || 'Seat.', 120, 22, 70);
-    ctx.restore();
-
-    // Center area
-    const mainL = leftRailX + 18;
-    const mainR = rightRailX - 18;
-    const mainC = (mainL + mainR) / 2;
-
-    ctx.fillStyle = ink;
-    drawFittedSingleLine(
+    drawWrappedTitle(
       ctx,
       titleUpper,
-      mainC,
-      78,
-      mainR - mainL,
-      46,
+      w / 2,
+      168,
+      w - pad * 2,
+      98,
+      (s) => `800 ${s}px "Archivo Black", sans-serif`,
+      44,
       22,
-      (s) => `800 ${s}px "Archivo Black", sans-serif`
+      1.06
     );
-    drawRule(ctx, mainL, 114, mainR, 114, ink, 1.8);
+    drawRule(ctx, pad, 232, w - pad, 232, ink, 1.8);
 
-    const midSplit = mainL + (mainR - mainL) * 0.37;
-    drawRule(ctx, midSplit, 126, midSplit, h - 30, ink, 1.8);
+    // Middle split: SCREEN NUMBER + TICKET PRICE
+    const midSplitX = w * 0.5;
+    drawRule(ctx, midSplitX, 242, midSplitX, 376, ink, 1.6);
 
-    // Left sub-column: SCREEN NUMBER 03 / TICKET PRICE 5.00
-    const leftSubC = (mainL + midSplit) / 2;
     ctx.fillStyle = ink;
-    ctx.textAlign = 'center';
-    ctx.font = '700 15px "Archivo", sans-serif';
-    ctx.fillText('SCREEN', leftSubC, 146, 130);
-    ctx.fillText('NUMBER', leftSubC, 166, 130);
-    ctx.font = '800 58px "Archivo Black", sans-serif';
-    ctx.fillText(fields.venueValue.padStart(2, '0'), leftSubC, 222, 130);
+    ctx.font = '700 13px "Archivo", sans-serif';
+    ctx.fillText('SCREEN NUMBER', (pad + midSplitX) / 2, 260, 140);
+    ctx.font = '800 54px "Archivo Black", sans-serif';
+    ctx.fillText(fields.venueValue.padStart(2, '0'), (pad + midSplitX) / 2, 320, 140);
 
-    ctx.font = '700 14px "Archivo", sans-serif';
-    ctx.fillText((fields.ticketType || 'TICKET PRICE').toUpperCase(), leftSubC, 282, 140);
+    ctx.font = '700 13px "Archivo", sans-serif';
+    ctx.fillText((fields.ticketType || 'TICKET PRICE').toUpperCase(), (midSplitX + w - pad) / 2, 260, 140);
     ctx.font = '800 40px "Archivo", sans-serif';
-    ctx.fillText(fields.price, leftSubC, 326, 140);
+    ctx.fillText(fields.price, (midSplitX + w - pad) / 2, 320, 140);
 
-    // Right sub-column: Date, Time, Presentation, Legal
-    const rightSubC = (midSplit + mainR) / 2;
+    drawRule(ctx, pad, 386, w - pad, 386, ink, 1.8);
+
+    // Date, Time, Presentation, Legal
     ctx.fillStyle = accent;
     drawFittedSingleLine(
       ctx,
       `${fields.dayOfWeek} ${fields.month} ${fields.day}. ${fields.year}`.toUpperCase(),
-      rightSubC,
-      148,
-      mainR - midSplit - 18,
-      20,
+      w / 2,
+      416,
+      w - pad * 2,
+      19,
       12,
       (s) => `700 ${s}px "Archivo", sans-serif`
     );
-    drawFittedSingleLine(
-      ctx,
-      fields.time.toUpperCase(),
-      rightSubC,
-      178,
-      mainR - midSplit - 18,
-      18,
-      12,
-      (s) => `700 ${s}px "Archivo", sans-serif`
-    );
-    drawRule(ctx, midSplit + 12, 200, mainR, 200, ink, 1.8);
+    ctx.font = '700 17px "Archivo", sans-serif';
+    ctx.fillText(fields.time.toUpperCase(), w / 2, 444, w - pad * 2);
 
-    ctx.fillStyle = accent;
+    drawRule(ctx, pad, 466, w - pad, 466, ink, 1.6);
+
     drawWrappedTitle(
       ctx,
       (fields.presenter || 'A MOTION PICTURE PRESENTATION').toUpperCase(),
-      rightSubC,
-      236,
-      mainR - midSplit - 20,
-      48,
+      w / 2,
+      498,
+      w - pad * 2,
+      42,
       (s) => `700 ${s}px "Archivo", sans-serif`,
-      17,
+      15,
       11,
-      1.2
+      1.18
     );
     ctx.fillStyle = accent;
-    ctx.font = '700 16px "Archivo", sans-serif';
-    ctx.fillText((fields.subTag || 'SINGLE TICKET').toUpperCase(), rightSubC, 280, mainR - midSplit - 20);
-    drawRule(ctx, midSplit + 12, 300, mainR, 300, ink, 1.8);
+    ctx.font = '700 15px "Archivo", sans-serif';
+    ctx.fillText((fields.subTag || 'SINGLE TICKET').toUpperCase(), w / 2, 534, w - pad * 2);
 
     ctx.fillStyle = ink;
     drawWrappedTitle(
       ctx,
       fields.footerNote,
-      rightSubC,
-      336,
-      mainR - midSplit - 18,
-      54,
+      w / 2,
+      572,
+      w - pad * 2,
+      42,
       (s) => `500 ${s}px "Archivo", sans-serif`,
-      10.5,
+      10,
       8,
-      1.3
+      1.25
     );
 
-    // Right rotated stub
-    drawRule(ctx, rightRailX, 24, rightRailX, h - 24, ink, 1.8);
-    ctx.save();
-    ctx.translate(rightRailX + (w - rightRailX) / 2 - 4, h / 2);
-    ctx.rotate(Math.PI / 2);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    // Bottom rail stub
+    drawRule(ctx, pad, botRailY, w - pad, botRailY, ink, 1.8);
+    ctx.font = '700 12px "Archivo", sans-serif';
+    ctx.fillText((fields.headerTag || 'FOR TODAY ONLY').toUpperCase(), w / 2, botRailY + 20, w - pad * 2);
+    drawRule(ctx, pad, botRailY + 36, w - pad, botRailY + 36, ink, 1.5);
 
     ctx.fillStyle = accent;
-    ctx.font = '800 32px "Archivo Black", sans-serif';
-    ctx.fillText(fields.serial || fields.venueValue.padStart(2, '0'), -115, 0, 75);
+    ctx.textAlign = 'left';
+    ctx.font = '800 28px "Archivo Black", sans-serif';
+    ctx.fillText(fields.serial || fields.venueValue.padStart(2, '0'), pad + 10, botRailY + 66, 120);
 
-    drawRule(ctx, -70, -28, -70, 28, ink, 1.5);
     ctx.fillStyle = ink;
-    ctx.font = '700 13px "Archivo", sans-serif';
-    ctx.fillText((fields.stampCode || 'RETAIN THIS TICKET').toUpperCase(), 38, -8, 175);
-    ctx.fillText((fields.issuer || 'GOOD FOR ONE USE').toUpperCase(), 38, 10, 175);
-
-    drawRule(ctx, -155, -28, 155, -28, ink, 1.5);
+    ctx.textAlign = 'right';
     ctx.font = '700 12px "Archivo", sans-serif';
-    ctx.fillText((fields.headerTag || 'FOR TODAY ONLY').toUpperCase(), 0, -40, 220);
-    ctx.restore();
+    ctx.fillText((fields.stampCode || 'RETAIN THIS TICKET').toUpperCase(), w - pad - 10, botRailY + 56, 190);
+    ctx.fillText((fields.issuer || 'GOOD FOR ONE USE').toUpperCase(), w - pad - 10, botRailY + 74, 190);
     return;
   }
 
   // 5. KRAFT MANILA 2008
   if (id === 'kraft-manila-08') {
+    if (isVertical) {
+      const pad = 28;
+      // Top stencil stamp M   10
+      ctx.fillStyle = rgba(ink, 0.85);
+      ctx.font = '700 34px "Courier Prime", monospace';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(fields.rowValue.toUpperCase(), w * 0.34, 58, 70);
+      ctx.fillText(fields.seatValue, w * 0.68, 58, 90);
+
+      ctx.fillStyle = ink;
+      drawFittedSingleLine(
+        ctx,
+        `${fields.dayOfWeek} | ${fields.month.slice(0, 3)}. ${fields.day}. ${fields.year}`.toUpperCase(),
+        w / 2,
+        104,
+        w - pad * 2,
+        17,
+        11,
+        (s) => `700 ${s}px "Archivo", sans-serif`
+      );
+      drawRule(ctx, pad, 124, w - pad, 124, ink, 1.8);
+
+      ctx.font = '700 28px "Courier Prime", monospace';
+      ctx.fillText(fields.price, w / 2, 150, 180);
+      drawRule(ctx, pad, 174, w - pad, 174, ink, 1.8);
+
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), w / 2, 194, w - pad * 2);
+      drawRule(ctx, pad, 212, w - pad, 212, ink, 1.8);
+
+      // Date split
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.doorsNote || 'GOOD ONLY').toUpperCase(), w * 0.33, 236, 150);
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText(fields.dayOfWeek.toUpperCase(), w * 0.33, 258, 150);
+      ctx.font = '700 24px "Archivo", sans-serif';
+      ctx.fillText(fields.month.toUpperCase(), w * 0.33, 288, 150);
+
+      // Big day + vertical year
+      ctx.font = '700 66px "Oswald", sans-serif';
+      ctx.fillText(fields.day, w * 0.72, 266, 100);
+      ctx.save();
+      ctx.translate(w - pad - 18, 266);
+      ctx.rotate(-Math.PI / 2);
+      ctx.font = '700 20px "Courier Prime", monospace';
+      ctx.fillText(fields.year, 0, 0);
+      ctx.restore();
+
+      drawRule(ctx, pad, 316, w - pad, 316, ink, 1.8);
+
+      ctx.font = '700 19px "Archivo", sans-serif';
+      ctx.fillText((fields.presenter || 'BOX OFFICE CO.').toUpperCase(), w / 2, 352, w - pad * 2);
+
+      // Hero stacked title
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        w / 2,
+        432,
+        w - pad * 2,
+        128,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`,
+        48,
+        24,
+        1.06
+      );
+
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText((fields.subTag || 'GLOBAL TICKET COMPANY').toUpperCase(), w / 2, 514, w - pad * 2);
+      drawRule(ctx, pad, 538, w - pad, 538, ink, 1.8);
+
+      drawWrappedTitle(
+        ctx,
+        (fields.headerTag || 'A FILM FEATURE PRESENTATION').toUpperCase(),
+        w / 2,
+        580,
+        w - pad * 2,
+        64,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`,
+        22,
+        13,
+        1.15
+      );
+      drawRule(ctx, pad, 624, w - pad, 624, ink, 1.8);
+
+      ctx.fillStyle = rgba(ink, 0.85);
+      ctx.font = '700 24px "Courier Prime", monospace';
+      ctx.fillText(fields.serial || '6030280', w / 2, 654, w - pad * 2);
+      return;
+    }
+
+    // HORIZONTAL KRAFT MANILA 2008
     const pad = 28;
-    // Top stencil stamp M   10
+    const splitX = w * 0.38;
+    const leftC = (pad + splitX - 12) / 2;
+    const rightL = splitX + 18;
+    const rightR = w - pad;
+    const rightC = (rightL + rightR) / 2;
+
+    drawRule(ctx, splitX, 24, splitX, h - 24, ink, 1.8);
+
+    // Left metadata column
     ctx.fillStyle = rgba(ink, 0.85);
-    ctx.font = '700 34px "Courier Prime", monospace';
+    ctx.font = '700 30px "Courier Prime", monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.fillText(fields.rowValue.toUpperCase(), w * 0.34, 58, 70);
-    ctx.fillText(fields.seatValue, w * 0.68, 58, 90);
+    ctx.fillText(fields.rowValue.toUpperCase(), pad + 60, 52, 65);
+    ctx.fillText(fields.seatValue, splitX - 64, 52, 85);
 
     ctx.fillStyle = ink;
     drawFittedSingleLine(
       ctx,
       `${fields.dayOfWeek} | ${fields.month.slice(0, 3)}. ${fields.day}. ${fields.year}`.toUpperCase(),
-      w / 2,
-      104,
-      w - pad * 2,
-      17,
-      11,
+      leftC,
+      92,
+      splitX - pad - 16,
+      14,
+      10,
       (s) => `700 ${s}px "Archivo", sans-serif`
     );
-    drawRule(ctx, pad, 124, w - pad, 124, ink, 1.8);
+    drawRule(ctx, pad, 112, splitX - 14, 112, ink, 1.8);
 
-    ctx.font = '700 28px "Courier Prime", monospace';
-    ctx.fillText(fields.price, w / 2, 150, 180);
-    drawRule(ctx, pad, 174, w - pad, 174, ink, 1.8);
+    ctx.font = '700 26px "Courier Prime", monospace';
+    ctx.fillText(fields.price, leftC, 138, 160);
+    drawRule(ctx, pad, 162, splitX - 14, 162, ink, 1.8);
 
-    ctx.font = '700 15px "Archivo", sans-serif';
-    ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), w / 2, 194, w - pad * 2);
-    drawRule(ctx, pad, 212, w - pad, 212, ink, 1.8);
+    ctx.font = '700 14px "Archivo", sans-serif';
+    ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), leftC, 182, splitX - pad - 16);
+    drawRule(ctx, pad, 200, splitX - 14, 200, ink, 1.8);
 
-    // Date split
-    ctx.textAlign = 'center';
+    // Date split inside left column
+    ctx.font = '700 11px "Archivo", sans-serif';
+    ctx.fillText((fields.doorsNote || 'GOOD ONLY').toUpperCase(), pad + 56, 224, 96);
     ctx.font = '700 13px "Archivo", sans-serif';
-    ctx.fillText((fields.doorsNote || 'GOOD ONLY').toUpperCase(), w * 0.33, 236, 150);
-    ctx.font = '700 15px "Archivo", sans-serif';
-    ctx.fillText(fields.dayOfWeek.toUpperCase(), w * 0.33, 258, 150);
-    ctx.font = '700 24px "Archivo", sans-serif';
-    ctx.fillText(fields.month.toUpperCase(), w * 0.33, 288, 150);
+    ctx.fillText(fields.dayOfWeek.toUpperCase(), pad + 56, 244, 96);
+    ctx.font = '700 20px "Archivo", sans-serif';
+    ctx.fillText(fields.month.toUpperCase(), pad + 56, 272, 96);
 
-    // Big day + vertical year
-    ctx.font = '700 66px "Oswald", sans-serif';
-    ctx.fillText(fields.day, w * 0.72, 266, 100);
+    ctx.font = '700 58px "Oswald", sans-serif';
+    ctx.fillText(fields.day, splitX - 66, 250, 84);
     ctx.save();
-    ctx.translate(w - pad - 18, 266);
+    ctx.translate(splitX - 24, 250);
     ctx.rotate(-Math.PI / 2);
-    ctx.font = '700 20px "Courier Prime", monospace';
+    ctx.font = '700 16px "Courier Prime", monospace';
     ctx.fillText(fields.year, 0, 0);
     ctx.restore();
 
-    drawRule(ctx, pad, 316, w - pad, 316, ink, 1.8);
+    drawRule(ctx, pad, 304, splitX - 14, 304, ink, 1.8);
+    ctx.fillStyle = rgba(ink, 0.85);
+    ctx.font = '700 20px "Courier Prime", monospace';
+    ctx.fillText(fields.serial || '6030280', leftC, 336, splitX - pad - 16);
 
-    ctx.font = '700 19px "Archivo", sans-serif';
-    ctx.fillText((fields.presenter || 'BOX OFFICE CO.').toUpperCase(), w / 2, 352, w - pad * 2);
+    // Right Hero Column
+    ctx.fillStyle = ink;
+    ctx.font = '700 18px "Archivo", sans-serif';
+    ctx.fillText((fields.presenter || 'BOX OFFICE CO.').toUpperCase(), rightC, 54, rightR - rightL);
 
-    // Hero stacked title
     drawWrappedTitle(
       ctx,
       titleUpper,
-      w / 2,
-      432,
-      w - pad * 2,
-      128,
+      rightC,
+      152,
+      rightR - rightL - 8,
+      126,
       (s) => `800 ${s}px "Archivo Black", sans-serif`,
       48,
       24,
       1.06
     );
 
-    ctx.font = '600 14px "Archivo", sans-serif';
-    ctx.fillText((fields.subTag || 'GLOBAL TICKET COMPANY').toUpperCase(), w / 2, 514, w - pad * 2);
-    drawRule(ctx, pad, 538, w - pad, 538, ink, 1.8);
+    ctx.font = '600 13px "Archivo", sans-serif';
+    ctx.fillText((fields.subTag || 'GLOBAL TICKET COMPANY').toUpperCase(), rightC, 242, rightR - rightL);
+    drawRule(ctx, rightL, 266, rightR, 266, ink, 1.8);
 
     drawWrappedTitle(
       ctx,
       (fields.headerTag || 'A FILM FEATURE PRESENTATION').toUpperCase(),
-      w / 2,
-      580,
-      w - pad * 2,
-      64,
+      rightC,
+      320,
+      rightR - rightL - 8,
+      68,
       (s) => `800 ${s}px "Archivo Black", sans-serif`,
-      22,
+      21,
       13,
       1.15
     );
-    drawRule(ctx, pad, 624, w - pad, 624, ink, 1.8);
-
-    ctx.fillStyle = rgba(ink, 0.85);
-    ctx.font = '700 24px "Courier Prime", monospace';
-    ctx.fillText(fields.serial || '6030280', w / 2, 654, w - pad * 2);
     return;
   }
 
   // 6. MAGENTA STUB CUT 2008
   if (id === 'magenta-cut-08') {
+    if (isVertical) {
+      const pad = 28;
+      const seamY = h * 0.7;
+
+      // Top main section (0 .. seamY)
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 12px "Archivo", sans-serif';
+      ctx.fillText(
+        (fields.presenter || 'MOVIE ENTERTAINMENT PRESENTS').toUpperCase(),
+        w / 2,
+        44,
+        w - pad * 2
+      );
+
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        w / 2,
+        142,
+        w - pad * 2,
+        136,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`,
+        48,
+        22,
+        1.06
+      );
+
+      ctx.font = '600 13px "Archivo", sans-serif';
+      ctx.fillText((fields.headerTag || 'A FEATURE SCREENING').toUpperCase(), w / 2, 234, w - pad * 2);
+      drawRule(ctx, pad, 258, w - pad, 258, ink, 1.8);
+
+      // Middle split: Date left | Day/Time right
+      const midSplit = w * 0.48;
+      drawRule(ctx, midSplit, 258, midSplit, 412, ink, 1.8);
+
+      ctx.font = '700 16px "Archivo", sans-serif';
+      ctx.fillText(fields.month.slice(0, 3).toUpperCase(), (pad + midSplit) / 2, 290, 90);
+      ctx.font = '800 62px "Archivo Black", sans-serif';
+      ctx.fillText(fields.day, (pad + midSplit) / 2, 344, 110);
+      ctx.font = '700 15px "Courier Prime", monospace';
+      ctx.fillText(fields.year, (pad + midSplit) / 2, 392, 90);
+
+      const rC = (midSplit + w - pad) / 2;
+      ctx.font = '600 13px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), rC, 286, w - pad - midSplit - 16);
+      drawRule(ctx, midSplit, 312, w - pad, 312, ink, 1.8);
+      ctx.font = '700 19px "Archivo", sans-serif';
+      ctx.fillText(fields.dayOfWeek.toUpperCase(), rC, 348, w - pad - midSplit - 16);
+      ctx.font = '600 18px "Archivo", sans-serif';
+      ctx.fillText(fields.time.toUpperCase(), rC, 384, w - pad - midSplit - 16);
+
+      ctx.font = '600 10px "Archivo", sans-serif';
+      ctx.fillText((fields.footerNote || '').toUpperCase(), w / 2, seamY - 22, w - pad * 2);
+
+      // Tear perforation across seamY
+      drawPerforation(ctx, 20, seamY, w - 20, seamY, rgba(ink, 0.35));
+
+      // Bottom 3 horizontal colored strips
+      // Strip 3 (closest to tear line): SCR | ROW | SEAT
+      const s3Y = seamY + 14;
+      ctx.fillStyle = accent;
+      ctx.fillRect(30, s3Y, w - 60, 56);
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.font = '700 10px "Archivo", sans-serif';
+      ctx.fillText((fields.venueLabel || 'SCR').toUpperCase(), w * 0.25, s3Y + 16, 70);
+      ctx.fillText((fields.rowLabel || 'ROW').toUpperCase(), w * 0.5, s3Y + 16, 70);
+      ctx.fillText((fields.seatLabel || 'SEAT').toUpperCase(), w * 0.75, s3Y + 16, 70);
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.fillText(fields.venueValue, w * 0.25, s3Y + 40, 70);
+      ctx.fillText(fields.rowValue.toUpperCase(), w * 0.5, s3Y + 40, 70);
+      ctx.fillText(fields.seatValue, w * 0.75, s3Y + 40, 70);
+
+      // Strip 2: dark plum bar
+      const s2Y = s3Y + 64;
+      ctx.fillStyle = band;
+      ctx.fillRect(18, s2Y, w - 36, 26);
+      ctx.fillStyle = accent;
+      ctx.font = '700 9.5px "Archivo", sans-serif';
+      ctx.fillText('NO REFUND   ·   PRICE   ·   NO EXCHANGE', w / 2, s2Y + 13, w - 56);
+
+      // Strip 1: pale pink price bar
+      const s1Y = s2Y + 34;
+      const s1H = Math.max(44, h - s1Y - 28);
+      ctx.fillStyle = accent;
+      ctx.fillRect(30, s1Y, w - 60, s1H);
+      ctx.fillStyle = ink;
+      ctx.font = '700 28px "Courier Prime", monospace';
+      ctx.fillText(fields.price, w / 2, s1Y + s1H / 2, w - 80);
+      return;
+    }
+
     const seamX = w * 0.285;
 
     // Left 3 vertical colored strips
@@ -1419,6 +2170,96 @@ function renderTemplateDetails(
 
   // 7. OLIVE CHAMFER 1979
   if (id === 'olive-chamfer-79') {
+    if (!isVertical) {
+      const pad = 34;
+      const stubX = w * 0.66;
+      const mainW = stubX - pad - 18;
+      const mainC = pad + mainW / 2;
+
+      ctx.fillStyle = ink;
+      ctx.textBaseline = 'middle';
+
+      // Left header bar
+      ctx.textAlign = 'left';
+      ctx.font = '600 22px "Oswald", sans-serif';
+      ctx.fillText((fields.headerTag || 'NOW SCREENING').toUpperCase(), pad, 48, mainW * 0.62);
+      ctx.textAlign = 'right';
+      ctx.font = '500 16px "Oswald", sans-serif';
+      ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), stubX - 18, 48, mainW * 0.36);
+
+      drawRule(ctx, pad, 74, stubX - 18, 74, ink, 2.2);
+
+      // Hero stacked title
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        mainC,
+        170,
+        mainW,
+        142,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`,
+        52,
+        24,
+        1.06
+      );
+
+      drawRule(ctx, pad, 262, stubX - 18, 262, ink, 2.2);
+
+      ctx.textAlign = 'center';
+      drawFittedSingleLine(
+        ctx,
+        `${(fields.subTag || 'STANDARD SEAT').toUpperCase()}  ${fields.price}`,
+        mainC,
+        292,
+        mainW,
+        24,
+        14,
+        (s) => `600 ${s}px "Oswald", sans-serif`
+      );
+      ctx.font = '600 12px "Archivo", sans-serif';
+      ctx.fillText(fields.footerNote, mainC, 326, mainW);
+      ctx.font = '600 10.5px "Archivo", sans-serif';
+      ctx.fillText((fields.issuer || 'NATIONAL TICKET CO.').toUpperCase(), mainC, 350, mainW);
+
+      // Vertical divider rule
+      drawRule(ctx, stubX, 26, stubX, h - 26, ink, 2.2);
+
+      // Right stub: 3 columns SCREEN | ROW | SEAT on top + date below
+      const stubL = stubX + 18;
+      const stubW = w - pad - stubL;
+      const cols = [
+        { val: fields.venueValue, label: fields.venueLabel || 'SCREEN', x: stubL + stubW * 0.18 },
+        { val: fields.rowValue.toUpperCase(), label: fields.rowLabel || 'ROW', x: stubL + stubW * 0.5 },
+        { val: fields.seatValue, label: fields.seatLabel || 'SEAT', x: stubL + stubW * 0.82 },
+      ];
+      ctx.textAlign = 'center';
+      cols.forEach((c) => {
+        ctx.font = '700 32px "Oswald", sans-serif';
+        ctx.fillText(c.val, c.x, 56, 56);
+        ctx.font = '600 11px "Archivo", sans-serif';
+        ctx.fillText(c.label.toUpperCase(), c.x, 86, 56);
+      });
+
+      drawRule(ctx, stubL, 110, w - pad, 110, ink, 2.2);
+
+      const stubC = stubL + stubW / 2;
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.doorsNote || 'GOOD ONLY').toUpperCase(), stubC, 142, stubW);
+      ctx.font = '700 28px "Oswald", sans-serif';
+      ctx.fillText(
+        `${fields.dayOfWeek.slice(0, 3)}. ${fields.month.slice(0, 3)}.`.toUpperCase(),
+        stubC,
+        180,
+        stubW
+      );
+      ctx.font = '700 66px "Oswald", sans-serif';
+      ctx.fillText(fields.day, stubC, 248, stubW);
+      drawRule(ctx, stubL, 300, w - pad, 300, ink, 2.2);
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.fillText(fields.year, stubC, 336, stubW);
+      return;
+    }
+
     const pad = 26;
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
@@ -1523,6 +2364,94 @@ function renderTemplateDetails(
 
   // 8. ROSE VOUCHER 2024
   if (id === 'rose-voucher-24') {
+    if (isVertical) {
+      const pad = 28;
+      ctx.fillStyle = ink;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.font = '700 17px "Archivo", sans-serif';
+      ctx.fillText((fields.headerTag || 'MOVIE ENTERTAINMENT').toUpperCase(), pad, 44, w - pad * 2 - 92);
+      ctx.font = '600 10.5px "Archivo", sans-serif';
+      ctx.fillText((fields.subTag || 'A MOTION PICTURE PRESENTATION').toUpperCase(), pad, 64, w - pad * 2 - 92);
+
+      ctx.textAlign = 'right';
+      ctx.font = '700 20px "Courier Prime", monospace';
+      ctx.fillText(fields.serial || '00967', w - pad, 54, 88);
+
+      // Crimson accent bar
+      ctx.fillStyle = accent;
+      ctx.fillRect(pad, 84, w - pad * 2, 20);
+      drawRule(ctx, pad + 6, 94, w - pad - 6, 94, ink, 1.8);
+
+      // Main upper section
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.font = '600 11px "Archivo", sans-serif';
+      ctx.fillText(fields.presenter, w / 2, 128, w - pad * 2);
+
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        w / 2,
+        208,
+        w - pad * 2,
+        118,
+        (s) => `700 ${s}px "Oswald", sans-serif`,
+        48,
+        22,
+        1.06
+      );
+
+      ctx.font = '700 18px "Archivo", sans-serif';
+      ctx.fillText(`${fields.dayOfWeek}, ${fields.month} ${fields.day} ${fields.year}`, w / 2, 294, w - pad * 2);
+      ctx.font = '600 13px "Archivo", sans-serif';
+      ctx.fillText(`at ${fields.time}  ${fields.doorsNote}`, w / 2, 322, w - pad * 2);
+
+      ctx.font = '700 17px "Archivo", sans-serif';
+      ctx.fillText(`${(fields.ticketType || 'GENERAL SEATS').toUpperCase()}  ${fields.price}`, w / 2, 358, w - pad * 2);
+
+      ctx.font = '600 9.5px "Archivo", sans-serif';
+      ctx.fillText((fields.footerNote || 'FOR CONDITIONS OF SALE SEE OVER').toUpperCase(), w / 2, 394, w - pad * 2);
+
+      // Horizontal stub divider
+      drawRule(ctx, pad, 420, w - pad, 420, ink, 1.8);
+
+      // Lower stub
+      ctx.fillStyle = band;
+      ctx.fillRect(pad + 24, 440, w - (pad + 24) * 2, 36);
+      ctx.fillStyle = rgba(ink, 0.88);
+      ctx.font = '700 20px "Courier Prime", monospace';
+      ctx.fillText((fields.stampCode || 'GEN. ADM.').toUpperCase(), w / 2, 458, w - (pad + 32) * 2);
+
+      ctx.font = '700 14px "Courier Prime", monospace';
+      ctx.fillText(
+        `${fields.month.slice(0, 3).toUpperCase()}. ${fields.day}. ${fields.year}`,
+        w / 2,
+        498,
+        w - pad * 2
+      );
+
+      ctx.fillStyle = ink;
+      ctx.font = '700 15px "Archivo", sans-serif';
+      ctx.fillText((fields.venueLabel || 'SCREEN').toUpperCase(), w * 0.25, 540, 110);
+      ctx.font = '800 32px "Archivo", sans-serif';
+      ctx.fillText(fields.venueValue.padStart(2, '0'), w * 0.25, 574, 110);
+
+      drawRule(ctx, w * 0.44, 524, w * 0.44, 594, ink, 1.6);
+
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.rowLabel || 'ROW').toUpperCase(), w * 0.58, 540, 70);
+      ctx.fillText((fields.seatLabel || 'SEAT').toUpperCase(), w * 0.80, 540, 70);
+      ctx.font = '800 26px "Archivo", sans-serif';
+      ctx.fillText(fields.rowValue.toUpperCase(), w * 0.58, 574, 70);
+      ctx.fillText(fields.seatValue, w * 0.80, 574, 70);
+
+      drawRule(ctx, pad, 610, w - pad, 610, ink, 1.6);
+      ctx.font = '600 10px "Archivo", sans-serif';
+      ctx.fillText((fields.issuer || 'TO BE RETAINED').toUpperCase(), w / 2, h - 32, w - pad * 2);
+      return;
+    }
+
     const pad = 34;
     // Top header & serial
     ctx.fillStyle = ink;
@@ -1614,6 +2543,100 @@ function renderTemplateDetails(
 
   // 9. COBALT FRAME 1980
   if (id === 'cobalt-frame-80') {
+    if (!isVertical) {
+      // Horizontal rectangular hairline frame
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 24, w - 48, h - 48);
+
+      const pad = 42;
+      ctx.fillStyle = ink;
+      ctx.textBaseline = 'middle';
+
+      // Top header & date bar
+      ctx.textAlign = 'left';
+      ctx.font = '700 14px "Archivo", sans-serif';
+      ctx.fillText(
+        (fields.headerTag || 'A FILM FEATURE PRESENTATION').toUpperCase(),
+        pad,
+        52,
+        w * 0.44
+      );
+      ctx.textAlign = 'right';
+      ctx.font = '700 14px "Archivo", sans-serif';
+      ctx.fillText(
+        `${fields.dayOfWeek.toUpperCase()} ${fields.day} ${fields.month.toUpperCase()} ${fields.year}`,
+        w - pad,
+        52,
+        w * 0.46
+      );
+      drawRule(ctx, pad, 76, w - pad, 76, ink, 1.8);
+
+      // Left main content + right SCR/ROW/SEAT band box
+      const boxX = w - pad - 188;
+      const mainW = boxX - pad - 24;
+      const mainC = pad + mainW / 2;
+
+      ctx.textAlign = 'center';
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText(fields.presenter, mainC, 102, mainW);
+
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        mainC,
+        186,
+        mainW,
+        120,
+        (s) => `800 ${s}px "Archivo", sans-serif`,
+        48,
+        22,
+        1.06
+      );
+
+      ctx.font = 'italic 12px "Playfair Display", Georgia, serif';
+      ctx.fillText(
+        fields.subTag || `Official Ticket Licensing ${fields.serial}`,
+        mainC,
+        266,
+        mainW
+      );
+
+      // Right highlight strip for SCR | ROW | SEAT (3 stacked rows)
+      ctx.fillStyle = band;
+      ctx.fillRect(boxX, 94, 188, 188);
+
+      const rows = [
+        { label: fields.venueLabel || 'SCR', val: fields.venueValue, y: 126 },
+        { label: fields.rowLabel || 'ROW', val: fields.rowValue.toUpperCase(), y: 188 },
+        { label: fields.seatLabel || 'SEAT', val: fields.seatValue, y: 250 },
+      ];
+      rows.forEach((r) => {
+        ctx.fillStyle = accent;
+        ctx.textAlign = 'left';
+        ctx.font = '700 13px "Archivo", sans-serif';
+        ctx.fillText(r.label.toUpperCase(), boxX + 18, r.y, 70);
+        ctx.textAlign = 'right';
+        ctx.font = '700 24px "Courier Prime", monospace';
+        ctx.fillText(r.val, boxX + 170, r.y, 90);
+      });
+
+      drawRule(ctx, pad, 298, w - pad, 298, ink, 1.8);
+
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'left';
+      ctx.font = '700 20px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'SINGLE TICKET').toUpperCase(), pad, 330, 210);
+      ctx.font = '700 21px "Archivo", sans-serif';
+      ctx.fillText(fields.price, pad + 216, 330, 90);
+
+      ctx.textAlign = 'right';
+      ctx.font = '500 11.5px "Archivo", sans-serif';
+      ctx.fillText(fields.doorsNote || `at ${fields.time}`, w - pad, 322, 180);
+      ctx.fillText(fields.footerNote, w - pad, 342, w - pad * 2 - 310);
+      return;
+    }
+
     // Double rectangular hairline frame
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2;
@@ -1701,6 +2724,69 @@ function renderTemplateDetails(
 
   // 10. KRAFT NOTCH 1999
   if (id === 'kraft-notch-99') {
+    if (isVertical) {
+      const pad = 34;
+      ctx.fillStyle = ink;
+      ctx.textBaseline = 'middle';
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 13px "Archivo", sans-serif';
+      ctx.fillText((fields.headerTag || 'A FEATURE SCREENING').toUpperCase(), pad, 46, w - pad * 2 - 96);
+      ctx.textAlign = 'right';
+      ctx.font = '700 15px "Courier Prime", monospace';
+      ctx.fillText(fields.serial || '604031', w - pad, 46, 90);
+
+      drawRule(ctx, pad, 70, w - pad, 70, ink, 1.8);
+
+      ctx.textAlign = 'center';
+      ctx.font = '600 14px "Archivo", sans-serif';
+      ctx.fillText(fields.presenter, w / 2, 102, w - pad * 2);
+
+      drawWrappedTitle(
+        ctx,
+        titleUpper,
+        w / 2,
+        228,
+        w - pad * 2,
+        180,
+        (s) => `800 ${s}px "Archivo Black", sans-serif`,
+        54,
+        24,
+        1.06
+      );
+
+      drawFittedSingleLine(
+        ctx,
+        `${fields.dayOfWeek},  ${fields.day}  ${fields.month}  ${fields.year}`.toUpperCase(),
+        w / 2,
+        366,
+        w - pad * 2,
+        21,
+        13,
+        (s) => `600 ${s}px "Archivo", sans-serif`
+      );
+      ctx.font = '600 16px "Archivo", sans-serif';
+      ctx.fillText(fields.doorsNote || `at ${fields.time}`, w / 2, 404, w - pad * 2);
+
+      ctx.font = '500 11px "Archivo", sans-serif';
+      ctx.fillText(fields.footerNote, w / 2, 462, w - pad * 2);
+
+      drawRule(ctx, pad, 504, w - pad, 504, ink, 1.8);
+
+      ctx.textAlign = 'left';
+      ctx.font = '700 17px "Archivo", sans-serif';
+      ctx.fillText((fields.seatLabel || 'SEAT').toUpperCase(), pad, 548, 120);
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.fillText(`${fields.rowValue.toUpperCase()}   ${fields.seatValue}`, pad, 586, 170);
+
+      ctx.textAlign = 'right';
+      ctx.font = '700 22px "Courier Prime", monospace';
+      ctx.fillText(fields.price, w - pad, 548, 150);
+      ctx.font = '700 16px "Archivo", sans-serif';
+      ctx.fillText((fields.ticketType || 'ADMIT ONE').toUpperCase(), w - pad, 586, 170);
+      return;
+    }
+
     const pad = 42;
     ctx.fillStyle = ink;
     ctx.textBaseline = 'middle';
@@ -1763,10 +2849,10 @@ function renderTemplateDetails(
 }
 
 export function getPosterDimensions(aspectRatio: PosterAspectRatio, doc: TicketDocument): { w: number; h: number } {
-  const tpl = getTemplateById(doc.templateId);
+  const dims = getTemplateDimensions(doc.templateId, doc.orientation);
   if (aspectRatio === 'ticket-only') {
     // Small padding for drop shadow
-    return { w: tpl.width + 64, h: tpl.height + 64 };
+    return { w: dims.w + 64, h: dims.h + 64 };
   }
   if (aspectRatio === '3:4') return { w: 900, h: 1200 };
   if (aspectRatio === '4:5') return { w: 960, h: 1200 };
@@ -1779,7 +2865,7 @@ export function renderPosterToCanvas(
   doc: TicketDocument,
   exportScale = 1
 ) {
-  const tpl = getTemplateById(doc.templateId);
+  const dims = getTemplateDimensions(doc.templateId, doc.orientation);
   const { w, h } = getPosterDimensions(doc.poster.aspectRatio, doc);
 
   canvas.width = Math.round(w * exportScale);
@@ -1826,10 +2912,10 @@ export function renderPosterToCanvas(
     const captionSpace = doc.poster.showCaption ? 104 : 0;
     const availW = w - 120;
     const availH = h - 120 - captionSpace;
-    const scaleRatio = (doc.poster.ticketScale / 100) * Math.min(availW / tpl.width, availH / tpl.height);
+    const scaleRatio = (doc.poster.ticketScale / 100) * Math.min(availW / dims.w, availH / dims.h);
 
-    const drawW = tpl.width * scaleRatio;
-    const drawH = tpl.height * scaleRatio;
+    const drawW = dims.w * scaleRatio;
+    const drawH = dims.h * scaleRatio;
     const drawX = (w - drawW) / 2;
     const drawY = (h - captionSpace - drawH) / 2;
 
@@ -1877,10 +2963,10 @@ export function renderPosterToCanvas(
       ctx.shadowBlur = 20;
       ctx.shadowOffsetX = -5;
       ctx.shadowOffsetY = 10;
-      ctx.drawImage(ticketOffscreen, drawX, drawY, tpl.width, tpl.height);
+      ctx.drawImage(ticketOffscreen, drawX, drawY, dims.w, dims.h);
       ctx.restore();
     } else {
-      ctx.drawImage(ticketOffscreen, drawX, drawY, tpl.width, tpl.height);
+      ctx.drawImage(ticketOffscreen, drawX, drawY, dims.w, dims.h);
     }
   }
 
@@ -1894,7 +2980,7 @@ export function renderPosterToCanvas(
   }
 }
 
-function applyAnalogFilterToCanvas(
+export function applyAnalogFilterToCanvas(
   canvas: HTMLCanvasElement,
   filter: TicketFilterId,
   intensity: number,

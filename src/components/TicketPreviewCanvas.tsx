@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, Maximize2, Copy, Printer, Bookmark } from 'lucide-react';
 import { getPosterDimensions, renderPosterToCanvas } from '../engine/ticketRenderer';
 import { FILTER_PRESETS, getTemplateById } from '../data/templates';
-import { TicketDocument, TicketFilterId } from '../types/ticket';
+import { TicketDocument, TicketFilterId, TicketOrientation } from '../types/ticket';
 
 interface TicketPreviewCanvasProps {
   doc: TicketDocument;
+  onChangeOrientation: (orientation: TicketOrientation) => void;
   onSelectFilter: (filterId: TicketFilterId, defaultSoftness: number) => void;
   onSave: () => void;
   onCopy: () => void;
@@ -14,6 +15,7 @@ interface TicketPreviewCanvasProps {
 
 export function TicketPreviewCanvas({
   doc,
+  onChangeOrientation,
   onSelectFilter,
   onSave,
   onCopy,
@@ -23,6 +25,7 @@ export function TicketPreviewCanvas({
   const [fontsReady, setFontsReady] = useState(false);
   const [zoom, setZoom] = useState<number>(100);
   const tpl = getTemplateById(doc.templateId);
+  const activeOrientation: TicketOrientation = doc.orientation || tpl.orientation;
   const dims = getPosterDimensions(doc.poster.aspectRatio, doc);
 
   useEffect(() => {
@@ -53,6 +56,25 @@ export function TicketPreviewCanvas({
           <span className="font-mono-tabular whitespace-nowrap shrink-0">
             {dims.w} × {dims.h} px
           </span>
+          <div className="hidden md:inline-flex items-center p-0.5 ml-1 bg-[#0D0D0F] rounded-md border border-zinc-800 shrink-0">
+            {(['horizontal', 'vertical'] as TicketOrientation[]).map((ori) => {
+              const active = activeOrientation === ori;
+              return (
+                <button
+                  key={ori}
+                  type="button"
+                  onClick={() => onChangeOrientation(ori)}
+                  className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {ori === 'horizontal' ? 'Horizontal' : 'Vertical'}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">

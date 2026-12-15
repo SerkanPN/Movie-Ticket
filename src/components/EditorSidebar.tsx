@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RotateCcw, Sparkles } from 'lucide-react';
-import { ARCHIVAL_PALETTES, FILTER_PRESETS, POSTER_BACKDROPS } from '../data/templates';
+import { ARCHIVAL_PALETTES, FILTER_PRESETS, POSTER_BACKDROPS, getTemplateById } from '../data/templates';
 import { isTravelTemplate } from '../engine/travelTagRenderer';
 import {
   EventCategory,
@@ -9,6 +9,7 @@ import {
   TicketDocument,
   TicketFields,
   TicketFilterId,
+  TicketOrientation,
   TicketPalette,
   TicketStyle,
 } from '../types/ticket';
@@ -17,10 +18,12 @@ interface EditorSidebarProps {
   doc: TicketDocument;
   onUpdateFields: (patch: Partial<TicketFields>) => void;
   onUpdateStyle: (patch: Partial<TicketStyle>) => void;
+  onChangeOrientation: (orientation: TicketOrientation) => void;
   onSelectFilter: (filterId: TicketFilterId, defaultSoftness: number) => void;
   onUpdatePoster: (patch: Partial<PosterSettings>) => void;
   onApplyPreset: (category: EventCategory) => void;
   onReset: () => void;
+  onOpenMultiPoster?: () => void;
 }
 
 type InspectorTab = 'content' | 'date-seat' | 'style' | 'poster';
@@ -29,25 +32,32 @@ export function EditorSidebar({
   doc,
   onUpdateFields,
   onUpdateStyle,
+  onChangeOrientation,
   onSelectFilter,
   onUpdatePoster,
   onApplyPreset,
   onReset,
+  onOpenMultiPoster,
 }: EditorSidebarProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('content');
-  const isTravel = doc.fields.category === 'travel' || isTravelTemplate(doc.templateId);
+  const tpl = getTemplateById(doc.templateId);
+  const isTravel = doc.fields.category === 'travel' || tpl.group === 'travel' || isTravelTemplate(doc.templateId);
+  const isFlight = doc.fields.category === 'flight' || tpl.group === 'flight';
+  const isSpecial = doc.fields.category === 'special' || tpl.group === 'special';
+  const activeOrientation: TicketOrientation =
+    doc.orientation || tpl.orientation;
 
   const categories: { id: EventCategory; label: string }[] = [
     { id: 'movie', label: 'Movie' },
     { id: 'concert', label: 'Concert' },
-    { id: 'theater', label: 'Theater' },
-    { id: 'festival', label: 'Festival' },
+    { id: 'flight', label: 'Flight' },
     { id: 'travel', label: 'Travel' },
+    { id: 'special', label: 'Special' },
   ];
 
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: 'content', label: 'Content' },
-    { id: 'date-seat', label: isTravel ? 'Flight & Date' : 'Date & Seat' },
+    { id: 'date-seat', label: isTravel || isFlight ? 'Flight & Date' : 'Date & Seat' },
     { id: 'style', label: 'Style & Filter' },
     { id: 'poster', label: 'Poster' },
   ];
@@ -96,6 +106,30 @@ export function EditorSidebar({
             );
           })}
         </div>
+
+        {/* Design Orientation Switcher */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <span className="text-xs font-semibold text-zinc-300">Orientation</span>
+          <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#0D0D0F] rounded-lg border border-zinc-800/80 w-44">
+            {(['horizontal', 'vertical'] as TicketOrientation[]).map((ori) => {
+              const active = activeOrientation === ori;
+              return (
+                <button
+                  key={ori}
+                  type="button"
+                  onClick={() => onChangeOrientation(ori)}
+                  className={`py-1 px-2 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-zinc-100 text-zinc-950 shadow-xs'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {ori === 'horizontal' ? 'Horizontal' : 'Vertical'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Inspector Section Tabs */}
@@ -124,49 +158,59 @@ export function EditorSidebar({
         {activeTab === 'content' && (
           <div className="space-y-3.5">
             <FieldInput
-              label={isTravel ? 'Airport Code / Main Destination' : 'Main Title (Film / Artist)'}
+              label={
+                isTravel
+                  ? 'Airport Code / Destination'
+                  : isFlight
+                  ? 'Route (e.g. JFK → LHR)'
+                  : isSpecial
+                  ? 'Celebration / Event Title'
+                  : 'Main Title (Film / Artist)'
+              }
               value={doc.fields.title}
               onChange={(v) => onUpdateFields({ title: v })}
-              placeholder={isTravel ? 'LIS' : 'PAST LIVES'}
+              placeholder={
+                isTravel ? 'LIS' : isFlight ? 'JFK → LHR' : isSpecial ? "OLIVIA'S BABY SHOWER" : 'PAST LIVES'
+              }
               bold
             />
             <FieldInput
-              label={isTravel ? 'City & Country' : 'Header Presentation'}
+              label={isTravel ? 'City & Country' : isFlight ? 'Cabin / Pass Header' : 'Header Presentation'}
               value={doc.fields.headerTag}
               onChange={(v) => onUpdateFields({ headerTag: v })}
-              placeholder={isTravel ? 'LISBON, PORTUGAL' : 'NOW SCREENING'}
+              placeholder={isTravel ? 'LISBON, PORTUGAL' : isFlight ? 'BOARDING PASS' : 'NOW SCREENING'}
             />
             <FieldInput
-              label={isTravel ? 'Airline / Carrier' : 'Presenter / Organizer'}
+              label={isTravel || isFlight ? 'Airline / Carrier' : isSpecial ? 'Host / Invitation Line' : 'Presenter / Organizer'}
               value={doc.fields.presenter}
               onChange={(v) => onUpdateFields({ presenter: v })}
-              placeholder={isTravel ? 'Global Airlines' : 'BOX OFFICE ASSOCIATION presents'}
+              placeholder={isTravel || isFlight ? 'Global Airlines' : 'BOX OFFICE ASSOCIATION presents'}
             />
             <div className="grid grid-cols-2 gap-3">
               <FieldInput
-                label={isTravel ? 'Baggage / Hold Type' : 'Ticket Type'}
+                label={isTravel ? 'Baggage / Hold Type' : isFlight ? 'Boarding Coupon' : 'Ticket Type'}
                 value={doc.fields.ticketType}
                 onChange={(v) => onUpdateFields({ ticketType: v })}
                 placeholder={isTravel ? 'HOLD BAGGAGE' : 'SINGLE TICKET'}
               />
               <FieldInput
-                label={isTravel ? 'Tagline / Corner Code' : 'Secondary Tag'}
+                label={isTravel ? 'Tagline / Corner Code' : isFlight ? 'Class Badge' : 'Secondary Tag'}
                 value={doc.fields.subTag}
                 onChange={(v) => onUpdateFields({ subTag: v })}
-                placeholder={isTravel ? 'Unlock the world' : 'NO REFUNDS'}
+                placeholder={isTravel ? 'Unlock the world' : isFlight ? 'FIRST CLASS' : 'NO REFUNDS'}
               />
             </div>
             <FieldInput
-              label={isTravel ? 'Liability / Delivery Notice' : 'Footer Terms'}
+              label={isTravel || isFlight ? 'Route / Delivery Notice' : 'Footer Terms'}
               value={doc.fields.footerNote}
               onChange={(v) => onUpdateFields({ footerNote: v })}
               placeholder={isTravel ? 'THIS TAG TO BE PRESENTED FOR DELIVERY' : 'Good For One Admission'}
             />
             <FieldInput
-              label={isTravel ? 'Carrier Stamp / Footer Label' : 'Issuer / Stub Note'}
+              label={isTravel || isFlight ? 'Carrier Stamp / Hub' : 'Issuer / Stub Note'}
               value={doc.fields.issuer}
               onChange={(v) => onUpdateFields({ issuer: v })}
-              placeholder={isTravel ? 'GLOBAL AIRLINES' : 'NATIONAL TICKET CO.'}
+              placeholder={isTravel || isFlight ? 'GLOBAL AIRLINES' : 'NATIONAL TICKET CO.'}
             />
 
             <button
@@ -428,9 +472,32 @@ export function EditorSidebar({
 
         {activeTab === 'poster' && (
           <div className="space-y-5">
+            {onOpenMultiPoster && (
+              <div className="p-3 bg-amber-400/10 border border-amber-400/40 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                    Multi-Poster Studio
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300">
+                    NEW
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-300">
+                  Want to arrange 2, 3, 4, or 6 tickets &amp; luggage tags onto one framed poster?
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenMultiPoster}
+                  className="w-full py-1.5 px-3 text-xs font-semibold text-zinc-950 bg-amber-400 hover:bg-amber-300 rounded-md transition-colors cursor-pointer text-center"
+                >
+                  Open Multi-Poster Studio →
+                </button>
+              </div>
+            )}
+
             <div>
               <span className="block text-xs font-semibold text-zinc-300 mb-2">
-                Poster Aspect Ratio
+                Single Ticket Aspect Ratio
               </span>
               <div className="grid grid-cols-1 gap-1.5">
                 {(
