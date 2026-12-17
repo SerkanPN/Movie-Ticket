@@ -76,14 +76,19 @@ function singleHtmlToPublicPlugin(): Plugin {
       const rootDir = import.meta.dirname;
       const distIndex = path.resolve(rootDir, 'dist', 'index.html');
       const publicDir = path.resolve(rootDir, 'public');
-      const publicIndex = path.resolve(publicDir, 'index.html');
+      const publicNamedHtml = path.resolve(publicDir, 'PodsyPro Ticket Creator.html');
+      const legacyPublicIndex = path.resolve(publicDir, 'index.html');
 
       if (!fs.existsSync(publicDir)) {
         fs.mkdirSync(publicDir, { recursive: true });
       }
 
+      if (fs.existsSync(legacyPublicIndex)) {
+        fs.unlinkSync(legacyPublicIndex);
+      }
+
       fs.writeFileSync(distIndex, singleHtmlOutput, 'utf8');
-      fs.writeFileSync(publicIndex, singleHtmlOutput, 'utf8');
+      fs.writeFileSync(publicNamedHtml, singleHtmlOutput, 'utf8');
     },
   };
 }

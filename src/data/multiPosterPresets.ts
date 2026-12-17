@@ -354,8 +354,46 @@ export function createSample8SlotDocument(): MultiPosterDocument {
   };
 }
 
+// Curated Victorian Golden Era Cinema poster showcasing all new Movie & Concert reference designs
+export function createGoldenEra8SlotDocument(): MultiPosterDocument {
+  return {
+    id: 'golden-era-cinema-8',
+    title: 'Golden Era Cinema Collage (Victorian)',
+    settings: {
+      layout: 'exact-8-slots',
+      aspectRatio: '3:4',
+      backdropColor: '#ECE4D2',
+      frameStyle: 'victorian-banner',
+      showFrameBorder: true,
+      showSlotNumbers: false,
+      bannerTopTitle: 'THE',
+      bannerMessage: 'THE GOLDEN ERA OF CINEMA',
+      bannerSubtext: 'A CELEBRATION OF MOVIE MAGIC • 1975–1985',
+      bottomName: 'CLASSIC TICKET COLLECTION',
+      bottomSubtext: 'A NOSTALGIC TRIBUTE TO THE SILVER SCREEN',
+      filter: 'vintage',
+      filterIntensity: 55,
+      softness: 16,
+      ticketScale: 98,
+      spacing: 16,
+    },
+    slots: [
+      createPopulatedSlot(1, 'movie-indie-71'),
+      createPopulatedSlot(2, 'movie-matinee-38'),
+      createPopulatedSlot(3, 'concert-folk-68'),
+      createPopulatedSlot(4, 'movie-silent-27'),
+      createPopulatedSlot(5, 'movie-midnight-88'),
+      createPopulatedSlot(6, 'concert-jazz-59'),
+      createPopulatedSlot(7, 'movie-noir-52'),
+      createPopulatedSlot(8, 'concert-backstage-94'),
+    ],
+  };
+}
+
 // Curated collection for quick selection
 export const CURATED_MULTI_POSTERS: MultiPosterDocument[] = [
   createEmpty8SlotDocument(),
+  createGoldenEra8SlotDocument(),
   createSample8SlotDocument(),
 ];
+

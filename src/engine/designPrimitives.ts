@@ -287,6 +287,235 @@ export function drawDecoCorners(
   ctx.restore();
 }
 
+export function drawFivePointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.4;
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const px = Math.cos(angle) * rad;
+    const py = Math.sin(angle) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawStarDivider(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  x2: number,
+  y: number,
+  color: string,
+  starRadius = 6,
+  lineWidth = 1.4
+) {
+  const cx = (x1 + x2) / 2;
+  const gap = starRadius * 2.2;
+  drawRule(ctx, x1, y, cx - gap, y, color, lineWidth);
+  drawRule(ctx, cx + gap, y, x2, y, color, lineWidth);
+  drawFivePointStar(ctx, cx, y, starRadius, color);
+}
+
+export function drawFlankedHeading(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x1: number,
+  x2: number,
+  y: number,
+  color: string,
+  fontBuilder: (size: number) => string,
+  maxSize = 15,
+  minSize = 9,
+  lineWidth = 1.3
+) {
+  const clean = text.trim().toUpperCase();
+  const maxW = Math.max(40, x2 - x1 - 48);
+  let size = maxSize;
+  while (size > minSize) {
+    ctx.font = fontBuilder(size);
+    if (ctx.measureText(clean).width <= maxW) break;
+    size -= 1;
+  }
+  ctx.font = fontBuilder(size);
+  const tw = Math.min(maxW, ctx.measureText(clean).width);
+  const cx = (x1 + x2) / 2;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(clean, cx, y, maxW);
+
+  const lineGap = tw / 2 + 12;
+  if (cx - lineGap > x1 + 8) {
+    drawRule(ctx, x1, y, cx - lineGap, y, colAlpha(color, 0.72), lineWidth);
+    drawRule(ctx, cx + lineGap, y, x2, y, colAlpha(color, 0.72), lineWidth);
+  }
+}
+
+export function drawHeavyDottedPerf(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  dotRadius = 2.1,
+  spacing = 11
+) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  const steps = Math.max(2, Math.floor(dist / spacing));
+  ctx.save();
+  ctx.fillStyle = color;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    ctx.beginPath();
+    ctx.arc(x1 + dx * t, y1 + dy * t, dotRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawDistressedBannerBlock(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  bgColor: string,
+  speckleColor: string,
+  seedStr: string
+) {
+  const rand = seededRand(hashStr(seedStr + 'banner-distress'));
+  ctx.save();
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(x, y, w, h);
+
+  // Authentic letterpress ink starvation / texture speckles inside dark ink block
+  const count = Math.floor((w * h) / 42);
+  for (let i = 0; i < count; i++) {
+    const sx = x + rand() * w;
+    const sy = y + rand() * h;
+    const sw = 0.7 + rand() * 2.4;
+    const sh = 0.6 + rand() * 1.4;
+    ctx.fillStyle = colAlpha(speckleColor, 0.08 + rand() * 0.16);
+    ctx.fillRect(sx, sy, sw, sh);
+  }
+  ctx.restore();
+}
+
+export function drawGuillocheBorder(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  ink: string,
+  accent: string
+) {
+  ctx.save();
+  // Outer hairline frame + inner frame
+  ctx.strokeStyle = colAlpha(ink, 0.78);
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(x, y, w, h);
+  ctx.strokeRect(x + 12, y + 12, w - 24, h - 24);
+
+  // Braided wave ribbon between outer & inner border
+  ctx.strokeStyle = colAlpha(accent, 0.65);
+  ctx.lineWidth = 1.1;
+  const amp = 4.2;
+  const midOff = 6;
+
+  // Top & Bottom wave
+  for (let phase = 0; phase < 2; phase++) {
+    ctx.beginPath();
+    for (let px = x + 12; px <= x + w - 12; px += 4) {
+      const wy = y + midOff + Math.sin(px * 0.28 + phase * Math.PI) * amp;
+      if (px === x + 12) ctx.moveTo(px, wy);
+      else ctx.lineTo(px, wy);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let px = x + 12; px <= x + w - 12; px += 4) {
+      const wy = y + h - midOff + Math.sin(px * 0.28 + phase * Math.PI) * amp;
+      if (px === x + 12) ctx.moveTo(px, wy);
+      else ctx.lineTo(px, wy);
+    }
+    ctx.stroke();
+  }
+
+  // Left & Right wave
+  for (let phase = 0; phase < 2; phase++) {
+    ctx.beginPath();
+    for (let py = y + 12; py <= y + h - 12; py += 4) {
+      const wx = x + midOff + Math.sin(py * 0.28 + phase * Math.PI) * amp;
+      if (py === y + 12) ctx.moveTo(wx, py);
+      else ctx.lineTo(wx, py);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let py = y + 12; py <= y + h - 12; py += 4) {
+      const wx = x + w - midOff + Math.sin(py * 0.28 + phase * Math.PI) * amp;
+      if (py === y + 12) ctx.moveTo(wx, py);
+      else ctx.lineTo(wx, py);
+    }
+    ctx.stroke();
+  }
+
+  // Corner rosette flourishes
+  const corners = [
+    [x + 19, y + 19],
+    [x + w - 19, y + 19],
+    [x + w - 19, y + h - 19],
+    [x + 19, y + h - 19],
+  ];
+  corners.forEach(([cx, cy]) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.strokeStyle = colAlpha(ink, 0.75);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+    ctx.fillStyle = colAlpha(accent, 0.85);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+export function drawPaperFoldPatina(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  ink: string,
+  wearIntensity: number
+) {
+  if (wearIntensity < 12) return;
+  const alpha = (wearIntensity / 100) * 0.14;
+  ctx.save();
+  ctx.strokeStyle = colAlpha(ink, alpha);
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 0);
+  ctx.lineTo(w * 0.494, h);
+  ctx.moveTo(0, h * 0.51);
+  ctx.lineTo(w, h * 0.498);
+  ctx.stroke();
+  ctx.restore();
+}
+
 // Build die-cut path for any of the 12 RichShapeKind values in both horizontal and vertical orientations
 export function buildRichTicketPath(
   ctx: CanvasRenderingContext2D,
@@ -495,43 +724,170 @@ export function buildRichTicketPath(
     return;
   }
 
-  if (shape === 'serrated-side') {
-    const tooth = 14;
+  if (shape === 'serrated-corner-notch') {
+    const cr = 24;
+    const tooth = 11;
+    const depth = 5;
     if (!isVertical) {
-      const teeth = Math.max(10, Math.floor((h - 40) / tooth));
-      const span = (h - 40) / teeth;
+      const teeth = Math.max(10, Math.floor((h - cr * 2) / tooth));
+      const span = (h - cr * 2) / teeth;
+      ctx.moveTo(cr, 0);
+      ctx.lineTo(w - cr, 0);
+      ctx.arc(w, 0, cr, Math.PI, Math.PI * 0.5, true);
+      for (let i = 0; i < teeth; i++) {
+        const y0 = cr + i * span;
+        ctx.lineTo(w - depth, y0 + span * 0.5);
+        ctx.lineTo(w, y0 + span);
+      }
+      ctx.arc(w, h, cr, Math.PI * 1.5, Math.PI, true);
+      ctx.lineTo(cr, h);
+      ctx.arc(0, h, cr, 0, Math.PI * 1.5, true);
+      for (let i = teeth - 1; i >= 0; i--) {
+        const y0 = cr + i * span;
+        ctx.lineTo(depth, y0 + span * 0.5);
+        ctx.lineTo(0, y0);
+      }
+      ctx.arc(0, 0, cr, Math.PI * 0.5, 0, true);
+    } else {
+      const teeth = Math.max(10, Math.floor((w - cr * 2) / tooth));
+      const span = (w - cr * 2) / teeth;
+      ctx.moveTo(cr, 0);
+      for (let i = 0; i < teeth; i++) {
+        const x0 = cr + i * span;
+        ctx.lineTo(x0 + span * 0.5, depth);
+        ctx.lineTo(x0 + span, 0);
+      }
+      ctx.arc(w, 0, cr, Math.PI, Math.PI * 0.5, true);
+      ctx.lineTo(w, h - cr);
+      ctx.arc(w, h, cr, Math.PI * 1.5, Math.PI, true);
+      for (let i = teeth - 1; i >= 0; i--) {
+        const x0 = cr + i * span;
+        ctx.lineTo(x0 + span * 0.5, h - depth);
+        ctx.lineTo(x0, h);
+      }
+      ctx.arc(0, h, cr, 0, Math.PI * 1.5, true);
+      ctx.lineTo(0, cr);
+      ctx.arc(0, 0, cr, Math.PI * 0.5, 0, true);
+    }
+    ctx.closePath();
+    return;
+  }
+
+  if (shape === 'serrated-four-notch') {
+    const nr = 18;
+    const tooth = 11;
+    const depth = 5;
+    if (!isVertical) {
+      const topLimit = h / 2 - nr;
+      const botStart = h / 2 + nr;
+      const halfTeeth = Math.max(4, Math.floor(topLimit / tooth));
+      const span = topLimit / halfTeeth;
+
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w / 2 - nr, 0);
+      ctx.arc(w / 2, 0, nr, Math.PI, 0, true);
+      ctx.lineTo(w, 0);
+      for (let i = 0; i < halfTeeth; i++) {
+        const y0 = i * span;
+        ctx.lineTo(w - depth, y0 + span * 0.5);
+        ctx.lineTo(w, y0 + span);
+      }
+      ctx.arc(w, h / 2, nr, -Math.PI / 2, Math.PI / 2, true);
+      for (let i = 0; i < halfTeeth; i++) {
+        const y0 = botStart + i * span;
+        ctx.lineTo(w - depth, y0 + span * 0.5);
+        ctx.lineTo(w, y0 + span);
+      }
+      ctx.lineTo(w / 2 + nr, h);
+      ctx.arc(w / 2, h, nr, 0, Math.PI, true);
+      ctx.lineTo(0, h);
+      for (let i = halfTeeth - 1; i >= 0; i--) {
+        const y0 = botStart + i * span;
+        ctx.lineTo(depth, y0 + span * 0.5);
+        ctx.lineTo(0, y0);
+      }
+      ctx.arc(0, h / 2, nr, Math.PI / 2, -Math.PI / 2, true);
+      for (let i = halfTeeth - 1; i >= 0; i--) {
+        const y0 = i * span;
+        ctx.lineTo(depth, y0 + span * 0.5);
+        ctx.lineTo(0, y0);
+      }
+    } else {
+      const leftLimit = w / 2 - nr;
+      const rightStart = w / 2 + nr;
+      const halfTeeth = Math.max(4, Math.floor(leftLimit / tooth));
+      const span = leftLimit / halfTeeth;
+
+      ctx.moveTo(0, 0);
+      for (let i = 0; i < halfTeeth; i++) {
+        const x0 = i * span;
+        ctx.lineTo(x0 + span * 0.5, depth);
+        ctx.lineTo(x0 + span, 0);
+      }
+      ctx.arc(w / 2, 0, nr, Math.PI, 0, true);
+      for (let i = 0; i < halfTeeth; i++) {
+        const x0 = rightStart + i * span;
+        ctx.lineTo(x0 + span * 0.5, depth);
+        ctx.lineTo(x0 + span, 0);
+      }
+      ctx.lineTo(w, h / 2 - nr);
+      ctx.arc(w, h / 2, nr, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(w, h);
+      for (let i = halfTeeth - 1; i >= 0; i--) {
+        const x0 = rightStart + i * span;
+        ctx.lineTo(x0 + span * 0.5, h - depth);
+        ctx.lineTo(x0, h);
+      }
+      ctx.arc(w / 2, h, nr, 0, Math.PI, true);
+      for (let i = halfTeeth - 1; i >= 0; i--) {
+        const x0 = i * span;
+        ctx.lineTo(x0 + span * 0.5, h - depth);
+        ctx.lineTo(x0, h);
+      }
+      ctx.lineTo(0, h / 2 + nr);
+      ctx.arc(0, h / 2, nr, Math.PI / 2, -Math.PI / 2, true);
+    }
+    ctx.closePath();
+    return;
+  }
+
+  if (shape === 'serrated-side') {
+    const tooth = 13;
+    if (!isVertical) {
+      const teeth = Math.max(10, Math.floor((h - 32) / tooth));
+      const span = (h - 32) / teeth;
       ctx.moveTo(0, 0);
       ctx.lineTo(w, 0);
-      ctx.lineTo(w, 20);
+      ctx.lineTo(w, 16);
       for (let i = 0; i < teeth; i++) {
-        const y0 = 20 + i * span;
+        const y0 = 16 + i * span;
         ctx.lineTo(w - 5, y0 + span * 0.5);
         ctx.lineTo(w, y0 + span);
       }
       ctx.lineTo(w, h);
       ctx.lineTo(0, h);
-      ctx.lineTo(0, h - 20);
+      ctx.lineTo(0, h - 16);
       for (let i = teeth - 1; i >= 0; i--) {
-        const y0 = 20 + i * span;
+        const y0 = 16 + i * span;
         ctx.lineTo(5, y0 + span * 0.5);
         ctx.lineTo(0, y0);
       }
       ctx.closePath();
     } else {
-      const teeth = Math.max(10, Math.floor((w - 40) / tooth));
-      const span = (w - 40) / teeth;
+      const teeth = Math.max(10, Math.floor((w - 32) / tooth));
+      const span = (w - 32) / teeth;
       ctx.moveTo(0, 0);
-      ctx.lineTo(20, 0);
+      ctx.lineTo(16, 0);
       for (let i = 0; i < teeth; i++) {
-        const x0 = 20 + i * span;
+        const x0 = 16 + i * span;
         ctx.lineTo(x0 + span * 0.5, 5);
         ctx.lineTo(x0 + span, 0);
       }
       ctx.lineTo(w, 0);
       ctx.lineTo(w, h);
-      ctx.lineTo(w - 20, h);
+      ctx.lineTo(w - 16, h);
       for (let i = teeth - 1; i >= 0; i--) {
-        const x0 = 20 + i * span;
+        const x0 = 16 + i * span;
         ctx.lineTo(x0 + span * 0.5, h - 5);
         ctx.lineTo(x0, h);
       }

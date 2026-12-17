@@ -30,7 +30,8 @@ import {
 
 type ActiveView = 'studio' | 'multi-poster' | 'templates' | 'saved';
 
-const STORAGE_KEY = 'stubpress_saved_designs_v1';
+const STORAGE_KEY = 'podsypro_saved_designs_v1';
+const LEGACY_STORAGE_KEY = 'stubpress_saved_designs_v1';
 
 function createInitialDocument(templateId: TicketTemplateId): TicketDocument {
   const tpl = getTemplateById(templateId);
@@ -66,7 +67,7 @@ export default function App() {
   const [hasCustomEdits, setHasCustomEdits] = useState(false);
   const [savedItems, setSavedItems] = useState<SavedDesign[]>(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       return raw ? (JSON.parse(raw) as SavedDesign[]) : [];
     } catch {
       return [];
@@ -234,7 +235,7 @@ export default function App() {
         .replace(/[^a-z0-9]+/gi, '-')
         .replace(/^-|-$/g, '');
       a.href = url;
-      a.download = `stubpress-${safeTitle || 'poster'}.png`;
+      a.download = `podsypro-${safeTitle || 'poster'}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -267,7 +268,7 @@ export default function App() {
         .replace(/[^a-z0-9]+/gi, '-')
         .replace(/^-|-$/g, '');
       a.href = url;
-      a.download = `stubpress-${safeTitle || 'sheet'}.png`;
+      a.download = `podsypro-${safeTitle || 'sheet'}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -377,9 +378,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => setView('studio')}
-            className="font-display text-xl font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg sm:text-xl font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            StubPress
+            PodsyPro Ticket Creator
           </button>
 
           {/* Zone 2: Navigation Links */}
@@ -545,7 +546,7 @@ export default function App() {
       <footer className="border-t border-zinc-800/80 bg-[#111114] py-2.5 px-6 print:hidden">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between text-xs text-zinc-500">
           <span>
-            StubPress · 100 archival ticket, flight &amp; celebration templates · Single &amp; Multi-Poster Studio
+            PodsyPro Ticket Creator · 100 archival ticket, flight &amp; celebration templates · Single &amp; Multi-Poster Studio
           </span>
           <span>Print-ready PNG export</span>
         </div>

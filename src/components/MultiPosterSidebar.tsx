@@ -18,6 +18,7 @@ import {
   EXACT_8_SLOT_GEOMETRY,
   createEmpty8SlotDocument,
   createEmptySlot,
+  createGoldenEra8SlotDocument,
   createPopulatedSlot,
   createSample8SlotDocument,
   getSlotGeometry,
@@ -136,6 +137,12 @@ export function MultiPosterSidebar({
     onUpdateSlot(selectedSlotIndex, empty);
   };
 
+  // Load Golden Era Victorian poster with all new Movie & Concert designs
+  const handleLoadGoldenEra = () => {
+    const golden = createGoldenEra8SlotDocument();
+    onApplyCurated(golden);
+  };
+
   // Load sample tickets matching reference image 1792762085681_09f71bfc.jpg
   const handleLoadSample = () => {
     const sample = createSample8SlotDocument();
@@ -153,7 +160,7 @@ export function MultiPosterSidebar({
   return (
     <aside className="flex flex-col h-full bg-[#131316] rounded-xl border border-zinc-800/80 overflow-hidden shadow-2xl">
       {/* Top Banner: Quick Load / Clear */}
-      <div className="px-4 py-3 bg-[#111114] border-b border-zinc-800/80 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 bg-[#111114] border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-[11px] font-bold text-zinc-200 uppercase tracking-wider flex items-center gap-1.5">
             <span>8-Ticket Exact Collage</span>
@@ -169,12 +176,21 @@ export function MultiPosterSidebar({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handleLoadSample}
+            onClick={handleLoadGoldenEra}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 bg-amber-400 hover:bg-amber-300 rounded transition-colors cursor-pointer"
-            title="Populate all 8 slots with reference tickets"
+            title="Load Golden Era Victorian frame with new Movie & Concert designs"
           >
             <Sparkles className="w-3 h-3" />
-            <span>Sample</span>
+            <span>Golden Era</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 rounded transition-colors cursor-pointer"
+            title="Populate all 8 slots with classic reference tickets"
+          >
+            <span>Classic 8</span>
           </button>
 
           <button
@@ -839,6 +855,40 @@ export function MultiPosterSidebar({
                         </div>
                       </div>
                     </div>
+
+                    {/* Optional per-slot Analog Filter Override */}
+                    <div className="pt-2">
+                      <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1.5">
+                        Slot Filter Grade (or inherit sheet)
+                      </label>
+                      <div className="grid grid-cols-4 gap-1">
+                        {FILTER_PRESETS.map((fp) => {
+                          const slotFilter = activeSlot.style?.filter || 'none';
+                          const isSelected = slotFilter === fp.id;
+                          return (
+                            <button
+                              key={fp.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSlot(selectedSlotIndex, {
+                                  style: {
+                                    ...(activeSlot.style as any),
+                                    filter: fp.id,
+                                  },
+                                })
+                              }
+                              className={`px-1.5 py-1 rounded text-[10px] font-medium truncate border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                                  : 'bg-[#18181C] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              {fp.id === 'none' ? 'Sheet' : fp.name.split(' ')[0]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -878,6 +928,118 @@ export function MultiPosterSidebar({
               </div>
             </div>
 
+            {/* Poster Frame Style */}
+            <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+              <span className="block font-semibold text-zinc-200 uppercase tracking-wider text-[11px]">
+                Poster Frame Style
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'minimal-mat', label: 'Clean Mat' },
+                    { id: 'gallery-border', label: 'Double Rule' },
+                    { id: 'victorian-banner', label: 'Victorian' },
+                  ] as const
+                ).map((fs) => {
+                  const currentStyle = doc.settings.frameStyle || (doc.settings.showFrameBorder ? 'gallery-border' : 'minimal-mat');
+                  const isActive = currentStyle === fs.id;
+                  return (
+                    <button
+                      key={fs.id}
+                      type="button"
+                      onClick={() => {
+                        if (fs.id === 'victorian-banner') {
+                          onUpdateSettings({
+                            frameStyle: 'victorian-banner',
+                            showFrameBorder: true,
+                            bannerTopTitle: doc.settings.bannerTopTitle ?? 'THE',
+                            bannerMessage: doc.settings.bannerMessage || 'THE GOLDEN ERA OF CINEMA',
+                            bannerSubtext: doc.settings.bannerSubtext || 'A CELEBRATION OF MOVIE MAGIC • 1975–1985',
+                            bottomName: doc.settings.bottomName || 'CLASSIC TICKET COLLECTION',
+                            bottomSubtext: doc.settings.bottomSubtext || 'A NOSTALGIC TRIBUTE TO THE SILVER SCREEN',
+                          });
+                        } else {
+                          onUpdateSettings({
+                            frameStyle: fs.id,
+                            showFrameBorder: fs.id === 'gallery-border',
+                          });
+                        }
+                      }}
+                      className={`py-2 px-2 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-amber-400/15 border-amber-400 text-amber-300'
+                          : 'bg-[#18181C] border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                      }`}
+                    >
+                      {fs.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {doc.settings.frameStyle === 'victorian-banner' && (
+                <div className="p-3 rounded-xl bg-[#16161A] border border-zinc-800 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1">
+                        Top Word
+                      </label>
+                      <input
+                        type="text"
+                        value={doc.settings.bannerTopTitle ?? 'THE'}
+                        onChange={(e) => onUpdateSettings({ bannerTopTitle: e.target.value })}
+                        className="w-full bg-[#0D0D0F] border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-400 focus:outline-hidden"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1">
+                        Arched Ribbon Headline
+                      </label>
+                      <input
+                        type="text"
+                        value={doc.settings.bannerMessage ?? 'THE GOLDEN ERA OF CINEMA'}
+                        onChange={(e) => onUpdateSettings({ bannerMessage: e.target.value })}
+                        className="w-full bg-[#0D0D0F] border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-400 focus:outline-hidden"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1">
+                      Ribbon Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      value={doc.settings.bannerSubtext ?? 'A CELEBRATION OF MOVIE MAGIC • 1975–1985'}
+                      onChange={(e) => onUpdateSettings({ bannerSubtext: e.target.value })}
+                      className="w-full bg-[#0D0D0F] border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-400 focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1">
+                      Bottom Plaque Title
+                    </label>
+                    <input
+                      type="text"
+                      value={doc.settings.bottomName ?? 'CLASSIC TICKET COLLECTION'}
+                      onChange={(e) => onUpdateSettings({ bottomName: e.target.value })}
+                      className="w-full bg-[#0D0D0F] border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-400 focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-zinc-400 uppercase mb-1">
+                      Bottom Plaque Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      value={doc.settings.bottomSubtext ?? 'A NOSTALGIC TRIBUTE TO THE SILVER SCREEN'}
+                      onChange={(e) => onUpdateSettings({ bottomSubtext: e.target.value })}
+                      className="w-full bg-[#0D0D0F] border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-400 focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Poster Details Toggles */}
             <div className="pt-3 border-t border-zinc-800/80 space-y-3">
               <span className="block font-semibold text-zinc-200 uppercase tracking-wider text-[11px]">
@@ -904,26 +1066,6 @@ export function MultiPosterSidebar({
                   checked={doc.settings.showSlotNumbers}
                   onChange={(e) =>
                     onUpdateSettings({ showSlotNumbers: e.target.checked })
-                  }
-                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
-                />
-              </label>
-
-              {/* Show Frame Border */}
-              <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#18181C] border border-zinc-800 cursor-pointer">
-                <div>
-                  <div className="font-semibold text-zinc-200 text-xs">
-                    Archival Mat Border Rule
-                  </div>
-                  <div className="text-[10px] text-zinc-400 mt-0.5">
-                    Draw fine double outline around poster edges
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={doc.settings.showFrameBorder}
-                  onChange={(e) =>
-                    onUpdateSettings({ showFrameBorder: e.target.checked })
                   }
                   className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
                 />

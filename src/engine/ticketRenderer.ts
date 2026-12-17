@@ -698,7 +698,8 @@ function drawInkDistressOverlay(
 export function renderTicketToCanvas(
   canvas: HTMLCanvasElement,
   doc: TicketDocument,
-  scale = 1
+  scale = 1,
+  applyFilter = true
 ) {
   const dims = getTemplateDimensions(doc.templateId, doc.orientation);
   const w = dims.w;
@@ -796,6 +797,13 @@ export function renderTicketToCanvas(
       ctx.drawImage(copyCanvas, 0, 0);
       ctx.restore();
     }
+  }
+
+  // Apply Retro / Vintage / Noir B&W / Warm Sepia / Atmospheric / Analog Fade directly on the ticket itself
+  const filterId = doc.style.filter ?? 'none';
+  const filterIntensity = doc.style.filterIntensity ?? 75;
+  if (applyFilter && filterId !== 'none' && filterIntensity > 0) {
+    applyAnalogFilterToCanvas(canvas, filterId, filterIntensity, true);
   }
 }
 
@@ -2876,37 +2884,81 @@ export function renderPosterToCanvas(
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Render ticket onto an offscreen canvas at crisp high resolution
+  const filterId = doc.style.filter ?? 'none';
+  const filterIntensity = doc.style.filterIntensity ?? 75;
+
+  // Render ticket onto an offscreen canvas with the filter already grading its paper & inks directly
   const ticketOffscreen = document.createElement('canvas');
   const ticketScaleFactor = Math.max(exportScale, 1.5);
-  renderTicketToCanvas(ticketOffscreen, doc, ticketScaleFactor);
-
-  ctx.save();
-  ctx.scale(exportScale, exportScale);
+  renderTicketToCanvas(ticketOffscreen, doc, ticketScaleFactor, true);
 
   const isTicketOnly = doc.poster.aspectRatio === 'ticket-only';
 
   if (!isTicketOnly) {
-    // Museum archival mat backdrop with subtle paper texture
-    const bgCanvas = getPaperTextureCanvas(
-      w,
-      h,
-      doc.poster.backdropColor,
-      Math.max(20, doc.style.grainIntensity * 0.45),
-      0,
-      'poster-backdrop'
-    );
-    ctx.drawImage(bgCanvas, 0, 0);
+    // 1. Render and grade the archival mat backdrop first (so ticket & backdrop never double-grade)
+    const matCanvas = document.createElement('canvas');
+    matCanvas.width = canvas.width;
+    matCanvas.height = canvas.height;
+    const matCtx = matCanvas.getContext('2d');
+
+    if (matCtx) {
+      matCtx.save();
+      matCtx.scale(exportScale, exportScale);
+      const bgCanvas = getPaperTextureCanvas(
+        w,
+        h,
+        doc.poster.backdropColor,
+        Math.max(20, doc.style.grainIntensity * 0.45),
+        0,
+        'poster-backdrop'
+      );
+      matCtx.drawImage(bgCanvas, 0, 0);
+
+      const { r, g, b } = hexToRgb(doc.poster.backdropColor);
+      const isDarkMat = r * 0.299 + g * 0.587 + b * 0.114 < 128;
+      const matInk = isDarkMat ? '#EAE8E2' : '#1E1C19';
+
+      if (doc.poster.showFrameBorder) {
+        matCtx.strokeStyle = rgba(matInk, 0.24);
+        matCtx.lineWidth = 1.5;
+        matCtx.strokeRect(36, 36, w - 72, h - 72);
+      }
+
+      if (doc.poster.showCaption) {
+        const capY = h - 78;
+        matCtx.fillStyle = matInk;
+        matCtx.textAlign = 'center';
+        matCtx.textBaseline = 'middle';
+        matCtx.font = '700 22px "Fraunces", Georgia, serif';
+        matCtx.fillText(
+          doc.poster.captionTitle || doc.fields.title.toUpperCase(),
+          w / 2,
+          capY - 12,
+          w - 140
+        );
+        matCtx.fillStyle = rgba(matInk, 0.65);
+        matCtx.font = '500 12px "IBM Plex Mono", monospace';
+        matCtx.fillText(
+          doc.poster.captionMeta ||
+            `${doc.fields.day} ${doc.fields.month.toUpperCase()} ${doc.fields.year} · ${doc.fields.time}`,
+          w / 2,
+          capY + 18,
+          w - 140
+        );
+      }
+      matCtx.restore();
+
+      if (filterId !== 'none' && filterIntensity > 0) {
+        applyAnalogFilterToCanvas(matCanvas, filterId, filterIntensity, false);
+      }
+      ctx.drawImage(matCanvas, 0, 0);
+    }
 
     const { r, g, b } = hexToRgb(doc.poster.backdropColor);
     const isDarkMat = r * 0.299 + g * 0.587 + b * 0.114 < 128;
-    const matInk = isDarkMat ? '#EAE8E2' : '#1E1C19';
 
-    if (doc.poster.showFrameBorder) {
-      ctx.strokeStyle = rgba(matInk, 0.24);
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(36, 36, w - 72, h - 72);
-    }
+    ctx.save();
+    ctx.scale(exportScale, exportScale);
 
     // Reserve space for caption if enabled
     const captionSpace = doc.poster.showCaption ? 104 : 0;
@@ -2921,7 +2973,7 @@ export function renderPosterToCanvas(
 
     if (doc.style.showShadow) {
       ctx.save();
-      ctx.shadowColor = isDarkMat ? 'rgba(0, 0, 0, 0.55)' : 'rgba(25, 18, 10, 0.28)';
+      ctx.shadowColor = isDarkMat ? 'rgba(0, 0, 0, 0.58)' : 'rgba(25, 18, 10, 0.30)';
       ctx.shadowBlur = 24;
       ctx.shadowOffsetX = -6;
       ctx.shadowOffsetY = 12;
@@ -2931,30 +2983,11 @@ export function renderPosterToCanvas(
       ctx.drawImage(ticketOffscreen, drawX, drawY, drawW, drawH);
     }
 
-    if (doc.poster.showCaption) {
-      const capY = h - 78;
-      ctx.fillStyle = matInk;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '700 22px "Fraunces", Georgia, serif';
-      ctx.fillText(
-        doc.poster.captionTitle || doc.fields.title.toUpperCase(),
-        w / 2,
-        capY - 12,
-        w - 140
-      );
-      ctx.fillStyle = rgba(matInk, 0.65);
-      ctx.font = '500 12px "IBM Plex Mono", monospace';
-      ctx.fillText(
-        doc.poster.captionMeta ||
-          `${doc.fields.day} ${doc.fields.month.toUpperCase()} ${doc.fields.year} · ${doc.fields.time}`,
-        w / 2,
-        capY + 18,
-        w - 140
-      );
-    }
+    ctx.restore();
   } else {
-    // Ticket only on transparent background
+    // Ticket only on transparent background (ticketOffscreen already carries full pixel analog filter)
+    ctx.save();
+    ctx.scale(exportScale, exportScale);
     const drawX = 32;
     const drawY = 32;
     if (doc.style.showShadow) {
@@ -2968,16 +3001,12 @@ export function renderPosterToCanvas(
     } else {
       ctx.drawImage(ticketOffscreen, drawX, drawY, dims.w, dims.h);
     }
+    ctx.restore();
   }
+}
 
-  ctx.restore();
-
-  // Apply Retro / Vintage / B&W / Sepia / Atmospheric / Analog Fade grading
-  const filterId = doc.style.filter ?? 'none';
-  const filterIntensity = doc.style.filterIntensity ?? 75;
-  if (filterId !== 'none' && filterIntensity > 0) {
-    applyAnalogFilterToCanvas(canvas, filterId, filterIntensity, isTicketOnly);
-  }
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : v | 0;
 }
 
 export function applyAnalogFilterToCanvas(
@@ -2986,165 +3015,184 @@ export function applyAnalogFilterToCanvas(
   intensity: number,
   isTransparentCutout: boolean
 ) {
+  if (filter === 'none' || intensity <= 0) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
   const w = canvas.width;
   const h = canvas.height;
+  if (w === 0 || h === 0) return;
   const t = Math.max(0, Math.min(1, intensity / 100));
 
-  // Snapshot original render for smooth intensity blending
-  const source = document.createElement('canvas');
-  source.width = w;
-  source.height = h;
-  const sCtx = source.getContext('2d');
-  if (!sCtx) return;
-  sCtx.drawImage(canvas, 0, 0);
+  // 1. Browser-independent pixel-level analog color grading (directly transforms paper & ink colors!)
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
 
-  // 1. Base CSS-style color matrix pass blended onto canvas
-  let cssFilter = 'none';
-  if (filter === 'retro') {
-    cssFilter = 'sepia(34%) saturate(118%) contrast(95%) brightness(102%)';
-  } else if (filter === 'vintage') {
-    cssFilter = 'sepia(56%) saturate(76%) contrast(90%) brightness(97%)';
-  } else if (filter === 'bw') {
-    cssFilter = 'grayscale(100%) contrast(116%) brightness(99%)';
-  } else if (filter === 'sepia') {
-    cssFilter = 'sepia(94%) contrast(105%) brightness(96%) saturate(108%)';
-  } else if (filter === 'atmospheric') {
-    cssFilter = 'saturate(68%) contrast(88%) brightness(95%) blur(0.4px)';
-  } else if (filter === 'lomo') {
-    cssFilter = 'contrast(112%) saturate(90%) sepia(20%)';
+  // Deterministic LCG grain seed for tactile analog texture
+  let seed = hashString(filter + 'pixel-grain') || 1337;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a === 0) continue;
+
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    let tr = r;
+    let tg = g;
+    let tb = b;
+
+    if (filter === 'bw') {
+      // Noir Silver-Gelatin B&W with crisp S-curve and lifted darkroom blacks
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const norm = lum / 255;
+      const curved = norm < 0.5 ? 2 * norm * norm : 1 - Math.pow(-2 * norm + 2, 2) / 2;
+      const silver = 14 + (lum * 0.56 + curved * 255 * 0.44) * 0.91;
+      tr = silver + (lum > 180 ? 3 : 0);
+      tg = silver;
+      tb = silver + (lum < 90 ? 5 : -2);
+    } else if (filter === 'sepia') {
+      // Authentic silver-sulfide archival sepia toning from deep espresso to ivory highlight
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const tone = lum < 0.5 ? Math.pow(lum * 2, 0.94) * 0.5 : 0.5 + (lum - 0.5);
+      tr = 36 + tone * (244 - 36);
+      tg = 22 + tone * (221 - 22);
+      tb = 13 + tone * (186 - 13);
+    } else if (filter === 'retro') {
+      // 1970s Kodachrome warmth: golden amber highlights, lifted espresso shadows, muted blues
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const satR = lum + (r - lum) * 1.15;
+      const satG = lum + (g - lum) * 1.08;
+      const satB = lum + (b - lum) * 0.88;
+      tr = 24 + satR * 0.92 + 16;
+      tg = 18 + satG * 0.89 + 8;
+      tb = 12 + satB * 0.72;
+    } else if (filter === 'vintage') {
+      // Aged 1940s letterpress paper patina: sun-faded desaturated inks, dusty lifted blacks, yellowed fiber
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const mr = r * 0.48 + lum * 0.52;
+      const mg = g * 0.48 + lum * 0.52;
+      const mb = b * 0.48 + lum * 0.52;
+      tr = 44 + mr * 0.77 + 16;
+      tg = 36 + mg * 0.74 + 8;
+      tb = 26 + mb * 0.59;
+    } else if (filter === 'atmospheric') {
+      // Moody cool-slate darkroom haze: raised slate shadow floor, muted midtones, soft contrast
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const mr = r * 0.56 + lum * 0.44;
+      const mg = g * 0.58 + lum * 0.42;
+      const mb = b * 0.62 + lum * 0.38;
+      tr = 32 + mr * 0.78;
+      tg = 38 + mg * 0.80;
+      tb = 49 + mb * 0.84;
+    } else if (filter === 'lomo') {
+      // Cross-processed Analog Fade: deep punchy contrast with cyan-plum shadows & amber highlights
+      const cr = 128 + (r - 128) * 1.18;
+      const cg = 128 + (g - 128) * 1.14;
+      const cb = 128 + (b - 128) * 1.18;
+      tr = 22 + cr * 0.91 + (r > 135 ? 14 : 0);
+      tg = 16 + cg * 0.86;
+      tb = 28 + cb * 0.85 + (b < 95 ? 16 : -12);
+    }
+
+    // Fast deterministic analog grain per pixel
+    seed = (seed * 1664525 + 1013904223) | 0;
+    const noise = (((seed >>> 16) & 255) / 255 - 0.5) * 16 * t;
+
+    data[i] = clamp255(r + (tr - r) * t + noise);
+    data[i + 1] = clamp255(g + (tg - g) * t + noise);
+    data[i + 2] = clamp255(b + (tb - b) * t + noise);
   }
 
-  if (cssFilter !== 'none') {
-    ctx.save();
-    ctx.globalAlpha = t;
-    ctx.filter = cssFilter;
-    ctx.drawImage(source, 0, 0);
-    ctx.restore();
-  }
+  ctx.putImageData(imgData, 0, 0);
 
-  // 2. Color toning, matte black-point lift & atmospheric light bloom
+  // 2. Tactile analog finishing overlays (edge patina, warm light leak, vignette)
   ctx.save();
+  ctx.globalCompositeOperation = isTransparentCutout ? 'source-atop' : 'source-over';
+
   if (isTransparentCutout) {
-    ctx.globalCompositeOperation = 'source-atop';
-  }
-
-  if (filter === 'retro') {
-    // Warm sunlit ochre glaze + lifted warm blacks
-    ctx.globalCompositeOperation = isTransparentCutout ? 'source-atop' : 'multiply';
-    ctx.fillStyle = `rgba(246, 224, 186, ${0.26 * t})`;
+    // Aged handling & edge burn right on the ticket silhouette itself
+    const edgeAlpha =
+      filter === 'vintage' || filter === 'lomo'
+        ? 0.24
+        : filter === 'atmospheric' || filter === 'sepia'
+        ? 0.20
+        : 0.14;
+    const edgeVig = ctx.createRadialGradient(
+      w / 2,
+      h / 2,
+      Math.min(w, h) * 0.25,
+      w / 2,
+      h / 2,
+      Math.max(w, h) * 0.72
+    );
+    edgeVig.addColorStop(0, 'rgba(0,0,0,0)');
+    edgeVig.addColorStop(1, `rgba(22, 16, 10, ${edgeAlpha * t})`);
+    ctx.fillStyle = edgeVig;
     ctx.fillRect(0, 0, w, h);
 
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(38, 28, 16, ${0.42 * t})`;
-      ctx.fillRect(0, 0, w, h);
+    // Subtle vintage paper fold lines for Retro / Vintage / Sepia tickets
+    if (filter === 'vintage' || filter === 'sepia' || filter === 'retro') {
+      ctx.strokeStyle = `rgba(38, 26, 14, ${0.09 * t})`;
+      ctx.lineWidth = Math.max(1, w * 0.0022);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, 0);
+      ctx.lineTo(w * 0.495, h);
+      ctx.moveTo(0, h * 0.52);
+      ctx.lineTo(w, h * 0.505);
+      ctx.stroke();
     }
-  } else if (filter === 'vintage') {
-    // Aged amber wash + matte patina lift
-    ctx.globalCompositeOperation = isTransparentCutout ? 'source-atop' : 'multiply';
-    ctx.fillStyle = `rgba(222, 200, 165, ${0.32 * t})`;
-    ctx.fillRect(0, 0, w, h);
 
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(44, 35, 24, ${0.48 * t})`;
+    if (filter === 'lomo') {
+      ctx.globalCompositeOperation = 'source-atop';
+      const leak = ctx.createRadialGradient(w * 0.1, h * 0.12, 0, w * 0.1, h * 0.12, Math.max(w, h) * 0.65);
+      leak.addColorStop(0, `rgba(236, 132, 66, ${0.20 * t})`);
+      leak.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = leak;
       ctx.fillRect(0, 0, w, h);
     }
-  } else if (filter === 'bw') {
-    // Subtle silver-gelatin shadow lift
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(20, 22, 26, ${0.32 * t})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-  } else if (filter === 'sepia') {
-    ctx.globalCompositeOperation = isTransparentCutout ? 'source-atop' : 'multiply';
-    ctx.fillStyle = `rgba(232, 198, 152, ${0.28 * t})`;
-    ctx.fillRect(0, 0, w, h);
-
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(36, 23, 14, ${0.38 * t})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-  } else if (filter === 'atmospheric') {
-    // Cool slate matte shadows + warm upper mist bloom
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(28, 36, 48, ${0.65 * t})`;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.globalCompositeOperation = 'screen';
+  } else {
+    // Poster mat atmosphere & vignette
+    if (filter === 'atmospheric') {
       const mist = ctx.createRadialGradient(
         w * 0.5,
-        h * 0.25,
+        h * 0.24,
         w * 0.05,
         w * 0.5,
         h * 0.35,
         Math.max(w, h) * 0.72
       );
-      mist.addColorStop(0, `rgba(242, 225, 202, ${0.18 * t})`);
+      mist.addColorStop(0, `rgba(240, 224, 200, ${0.15 * t})`);
       mist.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = mist;
       ctx.fillRect(0, 0, w, h);
-    } else {
-      ctx.fillStyle = `rgba(26, 34, 46, ${0.22 * t})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-  } else if (filter === 'lomo') {
-    if (!isTransparentCutout) {
-      ctx.globalCompositeOperation = 'lighten';
-      ctx.fillStyle = `rgba(34, 20, 30, ${0.52 * t})`;
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle warm corner light leak
-      ctx.globalCompositeOperation = 'screen';
+    } else if (filter === 'lomo') {
       const leak = ctx.createRadialGradient(w * 0.08, h * 0.1, 0, w * 0.08, h * 0.1, w * 0.65);
-      leak.addColorStop(0, `rgba(235, 130, 68, ${0.22 * t})`);
+      leak.addColorStop(0, `rgba(235, 130, 68, ${0.18 * t})`);
       leak.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = leak;
       ctx.fillRect(0, 0, w, h);
     }
-  }
 
-  // 3. Analog Film Grain & Dust Speckles
-  const rand = mulberry32(hashString(filter + 'film-grain'));
-  const dustCount = Math.floor(((w * h) / 950) * t);
-  ctx.globalCompositeOperation = isTransparentCutout ? 'source-atop' : 'source-over';
-  for (let i = 0; i < dustCount; i++) {
-    const gx = rand() * w;
-    const gy = rand() * h;
-    const gs = 0.8 + rand() * 1.4;
-    const bright = rand() > 0.55;
-    ctx.fillStyle = bright
-      ? `rgba(255, 248, 236, ${0.06 * t})`
-      : `rgba(12, 10, 8, ${0.08 * t})`;
-    ctx.fillRect(gx, gy, gs, gs);
-  }
-
-  // 4. Radial Vignette (strongest on atmospheric, vintage, lomo, bw)
-  if (!isTransparentCutout) {
     const vigStrength =
       filter === 'atmospheric'
-        ? 0.42
+        ? 0.34
         : filter === 'lomo'
-        ? 0.44
+        ? 0.38
         : filter === 'vintage' || filter === 'bw'
-        ? 0.3
-        : 0.22;
+        ? 0.26
+        : 0.18;
     const vig = ctx.createRadialGradient(
       w / 2,
       h / 2,
-      Math.min(w, h) * 0.28,
+      Math.min(w, h) * 0.30,
       w / 2,
       h / 2,
       Math.max(w, h) * 0.78
     );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(8, 8, 10, ${vigStrength * t})`);
+    vig.addColorStop(1, `rgba(10, 8, 6, ${vigStrength * t})`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
   }

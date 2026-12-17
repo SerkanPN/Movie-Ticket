@@ -175,7 +175,10 @@ export const DEFAULT_POSTER_SETTINGS: PosterSettings = {
 };
 
 export const TICKET_TEMPLATES: TemplateDefinition[] = [
-  // EVENT TICKETS (10)
+  // NEW REFERENCE CINEMA TICKETS (10)
+  ...NEW_MOVIE_TEMPLATES,
+
+  // CLASSIC ARCHIVE MOVIE TICKETS (10)
   {
     id: 'golden-classic-77',
     group: 'movie',
@@ -546,8 +549,6 @@ export const TICKET_TEMPLATES: TemplateDefinition[] = [
       issuer: 'BOX OFFICE ASSOCIATION',
     },
   },
-
-  ...NEW_MOVIE_TEMPLATES,
 
   // CONCERT TICKETS (20)
   ...CONCERT_TEMPLATES,

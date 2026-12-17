@@ -122,6 +122,8 @@ export type PosterAspectRatio = 'ticket-only' | '3:4' | '4:5' | '1:1' | '16:10';
 
 export type RichShapeKind =
   | 'serrated-side'
+  | 'serrated-corner-notch'
+  | 'serrated-four-notch'
   | 'corner-notch'
   | 'four-notch'
   | 'stub-cut'
@@ -135,9 +137,17 @@ export type RichShapeKind =
   | 'clean-card';
 
 export type RichLayoutKind =
+  | 'cinema-inverted-kraft'
+  | 'cinema-four-notch-slab'
+  | 'cinema-palace-guilloche'
+  | 'cinema-victorian-showcase'
   | 'cinema-marquee'
   | 'cinema-dual-stub'
   | 'cinema-editorial'
+  | 'concert-fair-star'
+  | 'concert-metro-chamfer'
+  | 'concert-rock-grid'
+  | 'concert-backstage-laminate'
   | 'concert-backstage'
   | 'concert-vinyl-stub'
   | 'concert-festival-pass'
